@@ -140,7 +140,7 @@ select.textin{flex:none}
 </head>
 <body data-mtab="settings">
 <header>
-  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.1.0</small></span>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.1.1</small></span>
   <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
   <span class="spacer"></span>
   <span class="saved">ファイルはこの端末の中だけで処理されます</span>
@@ -162,8 +162,8 @@ select.textin{flex:none}
       </div>
       <div class="row"><button class="btn" id="sampleBtn">サンプルで試す</button></div>
     </div>
-    <input type="file" id="trackInput" accept=".gpx,.kml,.kmz,application/gpx+xml,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz" multiple hidden>
-    <input type="file" id="photoInput" accept="image/*" multiple hidden>
+    <input type="file" id="trackInput" accept="*/*" multiple hidden>
+    <input type="file" id="photoInput" accept="image/*,.heic,.heif" multiple hidden>
     <div id="fileErrors"></div>
     <h2>トラック</h2>
     <div id="trackList"><p class="muted">まだありません。GPX/KML/KMZを追加してください。</p></div>
@@ -318,7 +318,7 @@ select.textin{flex:none}
 <div class="toast" id="toast"></div>
 <script>
 "use strict";
-/* たびあとムービー（仮称） v0.1.0 — Phase 0
+/* たびあとムービー（仮称） v0.1.1 — Phase 0
    GPX/KML/KMZ + 位置情報付き写真 -> 地図トラッキング動画。完全クライアントサイド。 */
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.min(b,Math.max(a,v));
@@ -363,7 +363,7 @@ function fmtClock(ms){
 let toastTimer=0;
 function toast(msg){
   const el=$("#toast"); el.textContent=msg; el.style.display="block";
-  clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.style.display="none",4200);
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.style.display="none",9000);
 }
 
 /* ---------- トラック解析 ---------- */
@@ -1294,7 +1294,19 @@ async function addFiles(files){
       }else if(file.type.startsWith("image/")||/\.(jpe?g|png|webp|heic|heif)$/i.test(name)){
         await addPhoto(file);
       }else{
-        errs.push(`${name}: 対応していない形式です（GPX/KML/KMZ/画像）`);
+        /* 拡張子が無い・違う場合も中身で判定する */
+        const buf=await file.arrayBuffer();
+        const head=new Uint8Array(buf.slice(0,4));
+        if(head[0]===0x50&&head[1]===0x4B){ /* PK: zip = KMZ */
+          state.tracks.push(await parseKMZ(buf,name));
+        }else if((head[0]===0xFF&&head[1]===0xD8)||(head[0]===0x89&&head[1]===0x50)){
+          await addPhoto(file);
+        }else{
+          const text=new TextDecoder().decode(buf);
+          if(/<gpx[\s>]/i.test(text.slice(0,4000))) state.tracks.push(parseGPX(text,name));
+          else if(/<kml[\s>]/i.test(text.slice(0,4000))) state.tracks.push(parseKML(text,name));
+          else errs.push(`${name}: 対応していない形式です（GPX/KML/KMZ/画像）。中身がGPX/KML/KMZ/画像のどれでもありませんでした`);
+        }
       }
     }catch(e){
       errs.push(`${name}: ${e.message||e}`);

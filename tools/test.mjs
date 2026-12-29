@@ -151,6 +151,19 @@ try {
   check("upload GPX+photos", up.tracks === 2 && up.photos === 8 && up.withPos === 7);
   check("no-position photo warned", up.warn.includes("位置なし"));
 
+  // --- extensionless files are sniffed by content ---
+  fs.copyFileSync(path.join(root, "tests", "fixtures", "test.gpx"), path.join(outDir, "noext-track"));
+  fs.copyFileSync(path.join(root, "tests", "fixtures", "test.kmz"), path.join(outDir, "noext-kmz"));
+  await input.uploadFile(path.join(outDir, "noext-track"), path.join(outDir, "noext-kmz"));
+  await new Promise(r => setTimeout(r, 800));
+  const sniff = await page.evaluate(() => ({
+    tracks: window.__tabiato.state.tracks.length,
+    accept: document.querySelector("#trackInput").accept,
+  }));
+  console.log("sniff:", JSON.stringify(sniff));
+  check("extensionless GPX/KMZ sniffed", sniff.tracks === 4);
+  check("track input not filtered by accept", sniff.accept === "*/*");
+
   // --- 9:16 + heading-up + map-none render/export ---
   const vert = await page.evaluate(async () => {
     const T = window.__tabiato;

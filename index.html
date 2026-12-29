@@ -146,7 +146,7 @@ select.textin{flex:none}
 </head>
 <body data-mtab="files">
 <header>
-  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.1</small></span>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.2</small></span>
   <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
   <span class="spacer"></span>
   <span class="saved">ファイルはこの端末の中だけで処理されます</span>
@@ -177,7 +177,7 @@ select.textin{flex:none}
     <div class="thumbs" id="photoGrid"></div>
     <div id="photoWarn"></div>
     <div id="photoDetail"></div>
-    <p class="note">写真の位置はEXIFのGPS、時刻は撮影時刻（DateTimeOriginal）から読みます。Androidのフォトピッカー経由だと位置情報が取り除かれることがあるため、写真追加ではファイル選択画面を開きます。位置なしになる場合は、ファイルアプリから元の写真を選んでください。
+    <p class="note">写真の位置はEXIFのGPS、時刻は撮影時刻（DateTimeOriginal）から読みます。Androidのフォトピッカー経由だと位置情報が取り除かれることがあるため、写真追加ではファイル選択画面を開きます。位置なしになる場合は、ファイル選択画面の「最近」ではなく、左上のメニューから端末本体（Pixel等）→ DCIM → Camera と進んで元の写真を選んでください。「最近」やダウンロード経由だと位置情報が0にされたコピーが渡されることがあります。
     時刻だけの写真はトラックから位置を推定します。どちらも無い写真は一覧で警告し、
     押して「現在位置に置く」で割り当てられます。</p>
   </aside>
@@ -354,7 +354,7 @@ select.textin{flex:none}
 <div class="toast" id="toast"></div>
 <script>
 "use strict";
-/* たびあとムービー（仮称） v0.3.1 — Phase 0
+/* たびあとムービー（仮称） v0.3.2 — Phase 0
    GPX/KML/KMZ + 位置情報付き写真 -> 地図トラッキング動画。完全クライアントサイド。 */
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.min(b,Math.max(a,v));
@@ -626,19 +626,20 @@ function parseTIFF(dv,base){
   }
   let gpsPtr=long(ifd0[0x8825]);
   if(!gpsPtr&&exifPtr) gpsPtr=long(readIFD(exifPtr)[0x8825]);
-  let gpsTags=null;
+  let gpsTags=null, gpsRaw=null;
   if(gpsPtr){
     const gps=readIFD(gpsPtr);
     gpsTags=Object.keys(gps).map(Number);
     const latRef=ascii(gps[1]), latVals=rationals(gps[2]);
     const lonRef=ascii(gps[3]), lonVals=rationals(gps[4]);
+    gpsRaw={latRef,latVals,lonRef,lonVals};
     if(latVals&&latVals.length>=3) lat=(latVals[0]+latVals[1]/60+latVals[2]/3600)*(latRef==="S"?-1:1);
     if(lonVals&&lonVals.length>=3) lon=(lonVals[0]+lonVals[1]/60+lonVals[2]/3600)*(lonRef==="W"?-1:1);
     const alt=rationals(gps[6]);
     if(alt&&alt.length) ele=alt[0];
     if(lat===0&&lon===0){ lat=null; lon=null; }
   }
-  return {lat,lon,ele,time,diag:{hasExif:true,hasGpsIfd:!!gpsPtr,gpsTags}};
+  return {lat,lon,ele,time,diag:{hasExif:true,hasGpsIfd:!!gpsPtr,gpsTags,gpsRaw}};
 }
 
 /* ---------- 状態 ---------- */
@@ -1685,7 +1686,7 @@ function renderPhotoDetail(){
     <b style="font-size:13px;word-break:break-all">${escapeHTML(p.name)}</b>
     <p class="muted">${p.time?`撮影 ${new Date(p.time).toLocaleString("ja-JP")}`:"撮影時刻なし"}<br>
     ${pos?`位置 ${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)}${pos.estimated?"（推定）":""}`:"位置なし"}
-    ${!pos&&p.diag?`<br>診断: EXIF ${p.diag.hasExif?"あり":"なし"}／GPSタグ ${p.diag.hasGpsIfd?"あり":"なし"}／XMP ${p.diag.hasXmp?"あり":"なし"}`:""}</p>
+    ${!pos&&p.diag?`<br>診断: EXIF ${p.diag.hasExif?"あり":"なし"}／GPSタグ ${p.diag.hasGpsIfd?"あり":"なし"}／XMP ${p.diag.hasXmp?"あり":"なし"}${p.diag.gpsRaw?`<br>GPSの生の値: 緯度 ${JSON.stringify(p.diag.gpsRaw.latVals)} ${p.diag.gpsRaw.latRef||""}／経度 ${JSON.stringify(p.diag.gpsRaw.lonVals)} ${p.diag.gpsRaw.lonRef||""}`:""}`:""}</p>
     <div style="display:flex;gap:8px;margin-top:9px;flex-wrap:wrap">
       <button class="btn" id="photoPlaceBtn">現在位置に置く</button>
       <button class="btn" id="photoDelBtn">削除</button>

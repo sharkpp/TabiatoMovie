@@ -146,7 +146,7 @@ select.textin{flex:none}
 </head>
 <body data-mtab="files">
 <header>
-  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.2</small></span>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.3</small></span>
   <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
   <span class="spacer"></span>
   <span class="saved">ファイルはこの端末の中だけで処理されます</span>
@@ -177,7 +177,7 @@ select.textin{flex:none}
     <div class="thumbs" id="photoGrid"></div>
     <div id="photoWarn"></div>
     <div id="photoDetail"></div>
-    <p class="note">写真の位置はEXIFのGPS、時刻は撮影時刻（DateTimeOriginal）から読みます。Androidのフォトピッカー経由だと位置情報が取り除かれることがあるため、写真追加ではファイル選択画面を開きます。位置なしになる場合は、ファイル選択画面の「最近」ではなく、左上のメニューから端末本体（Pixel等）→ DCIM → Camera と進んで元の写真を選んでください。「最近」やダウンロード経由だと位置情報が0にされたコピーが渡されることがあります。
+    <p class="note">写真の位置はEXIFのGPS、時刻は撮影時刻（DateTimeOriginal）から読みます。Androidのフォトピッカー経由だと位置情報が取り除かれることがあるため、写真追加ではファイル選択画面を開きます。位置なしになる場合は、ファイル選択画面の「最近」ではなく、左上のメニューから端末本体（Pixel等）→ DCIM → Camera と進んで元の写真を選んでください。「最近」やダウンロード経由だと位置情報が0にされたコピーが渡されることがあります。写真をまとめてzip圧縮してからそのzipを選ぶ方法でも、位置情報はそのまま読めます。
     時刻だけの写真はトラックから位置を推定します。どちらも無い写真は一覧で警告し、
     押して「現在位置に置く」で割り当てられます。</p>
   </aside>
@@ -354,7 +354,7 @@ select.textin{flex:none}
 <div class="toast" id="toast"></div>
 <script>
 "use strict";
-/* たびあとムービー（仮称） v0.3.2 — Phase 0
+/* たびあとムービー（仮称） v0.3.3 — Phase 0
    GPX/KML/KMZ + 位置情報付き写真 -> 地図トラッキング動画。完全クライアントサイド。 */
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.min(b,Math.max(a,v));
@@ -475,17 +475,17 @@ function parseKML(text,name){
   return makeTrack(name,segments);
 }
 /* KMZ: zipの中の .kml を取り出す（中央ディレクトリを読む最小実装） */
-async function parseKMZ(buf,name){
+async function unzipEntries(buf){
   const dv=new DataView(buf), u8=new Uint8Array(buf);
   let eocd=-1;
   for(let i=buf.byteLength-22;i>=Math.max(0,buf.byteLength-66000);i--){
     if(dv.getUint32(i,true)===0x06054b50){ eocd=i; break; }
   }
-  if(eocd<0) throw new Error("KMZ（zip）として読めませんでした");
+  if(eocd<0) throw new Error("zipとして読めませんでした");
   const count=dv.getUint16(eocd+10,true);
   let off=dv.getUint32(eocd+16,true);
   const dec=new TextDecoder();
-  let found=null;
+  const entries=[];
   for(let i=0;i<count;i++){
     if(dv.getUint32(off,true)!==0x02014b50) break;
     const method=dv.getUint16(off+10,true);
@@ -493,28 +493,36 @@ async function parseKMZ(buf,name){
     const nameLen=dv.getUint16(off+28,true), extraLen=dv.getUint16(off+30,true), commentLen=dv.getUint16(off+32,true);
     const localOff=dv.getUint32(off+42,true);
     const fname=dec.decode(u8.subarray(off+46,off+46+nameLen));
-    if(/\.kml$/i.test(fname) && (!found || /doc\.kml$/i.test(fname))){
-      found={method,compSize,localOff,fname};
-    }
+    entries.push({method,compSize,localOff,fname});
     off+=46+nameLen+extraLen+commentLen;
   }
-  if(!found) throw new Error("KMZの中にKMLが見つかりませんでした");
-  const lo=found.localOff;
-  if(dv.getUint32(lo,true)!==0x04034b50) throw new Error("KMZの内部構造が壊れています");
-  const nLen=dv.getUint16(lo+26,true), eLen=dv.getUint16(lo+28,true);
-  const dataStart=lo+30+nLen+eLen;
-  const comp=u8.subarray(dataStart,dataStart+found.compSize);
-  let text;
-  if(found.method===0){
-    text=dec.decode(comp);
-  }else if(found.method===8){
-    if(typeof DecompressionStream==="undefined") throw new Error("このブラウザはKMZの展開に対応していません");
-    const stream=new Blob([comp]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-    text=await new Response(stream).text();
-  }else{
-    throw new Error("KMZの圧縮形式に対応していません");
+  const out=[];
+  for(const e of entries){
+    if(e.fname.endsWith("/")||e.fname.startsWith("__MACOSX/")) continue;
+    const lo=e.localOff;
+    if(dv.getUint32(lo,true)!==0x04034b50) continue;
+    const nLen=dv.getUint16(lo+26,true), eLen=dv.getUint16(lo+28,true);
+    const dataStart=lo+30+nLen+eLen;
+    const comp=u8.subarray(dataStart,dataStart+e.compSize);
+    let data;
+    if(e.method===0){
+      data=comp.slice().buffer;
+    }else if(e.method===8){
+      if(typeof DecompressionStream==="undefined") throw new Error("このブラウザはzipの展開に対応していません");
+      const stream=new Blob([comp]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      data=await new Response(stream).arrayBuffer();
+    }else{
+      throw new Error("zipの圧縮形式に対応していません");
+    }
+    out.push({name:e.fname.split("/").pop(),type:"",buf:data});
   }
-  return parseKML(text,name);
+  return out;
+}
+async function parseKMZ(buf,name){
+  const entries=await unzipEntries(buf);
+  const kml=entries.find(e=>/doc\.kml$/i.test(e.name))||entries.find(e=>/\.kml$/i.test(e.name));
+  if(!kml) throw new Error("KMZの中にKMLが見つかりませんでした");
+  return parseKML(new TextDecoder().decode(kml.buf),name);
 }
 
 /* ---------- EXIF（JPEG）解析 ---------- */
@@ -1559,7 +1567,12 @@ async function addFiles(files){
     try{ return {name:file.name,type:file.type,buf:await file.arrayBuffer()}; }
     catch(e){ return {name:file.name,type:file.type,error:e}; }
   }));
-  for(const item of items){
+  for(const item of items) await processItem(item,errs);
+  state.errors=errs;
+  afterDataChange();
+  if(errs.length) toast(errs[0]);
+}
+async function processItem(item,errs){
     const name=item.name;
     try{
       if(item.error) throw item.error;
@@ -1568,8 +1581,15 @@ async function addFiles(files){
       const isZip=head[0]===0x50&&head[1]===0x4B;
       const isImage=(head[0]===0xFF&&head[1]===0xD8)||(head[0]===0x89&&head[1]===0x50)||
         item.type.startsWith("image/")||/\.(jpe?g|png|webp|heic|heif)$/i.test(name);
-      if(/\.kmz$/i.test(name)||isZip){
+      if(/\.kmz$/i.test(name)){
         state.tracks.push(await parseKMZ(buf,name));
+      }else if(isZip){
+        /* zipの中身を取り込む。写真をzipに入れてから選ぶと、
+           選択経路で位置情報が0にされるのを避けられる。 */
+        const entries=await unzipEntries(buf);
+        const usable=entries.filter(e=>/\.(jpe?g|png|webp|heic|heif|gpx|kml|kmz)$/i.test(e.name));
+        if(!usable.length) throw new Error("zipの中に写真・GPX・KMLが見つかりませんでした");
+        for(const entry of usable) await processItem(entry,errs);
       }else if(isImage&&!/\.(gpx|kml)$/i.test(name)){
         await addPhoto(item);
       }else{
@@ -1585,10 +1605,6 @@ async function addFiles(files){
     }catch(e){
       errs.push(`${name}: ${friendlyError(e)}`);
     }
-  }
-  state.errors=errs;
-  afterDataChange();
-  if(errs.length) toast(errs[0]);
 }
 function friendlyError(e){
   if(e&&e.name==="NotReadableError"){

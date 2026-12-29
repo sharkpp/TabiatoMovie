@@ -246,6 +246,21 @@ try {
   check("zoom slider extended", Number(v3.zoomMax) >= 18);
   check("photo input not photo-picker filtered", v3.photoAccept === "*/*");
 
+  // --- zip archive import (EXIF survives inside zip) ---
+  const zipRes = await page.evaluate(async () => {
+    const T = window.__tabiato;
+    const before = { tracks: T.state.tracks.length, photos: T.state.photos.length };
+    const buf = await (await fetch("tests/fixtures/photos.zip")).arrayBuffer();
+    await T.addFiles([new File([buf], "photos.zip", { type: "application/zip" })]);
+    const added = T.state.photos[T.state.photos.length - 1];
+    return { dt: T.state.tracks.length - before.tracks,
+      dp: T.state.photos.length - before.photos,
+      lat: added && added.lat, lon: added && added.lon };
+  });
+  console.log("zip:", JSON.stringify(zipRes));
+  check("zip import track+photo with EXIF GPS",
+    zipRes.dt === 1 && zipRes.dp === 1 && Math.abs(zipRes.lat - 35.005) < 1e-6);
+
   if (process.argv.includes("shots")) {
     for (const [name, w, h] of [["desktop", 1600, 1000], ["portrait", 430, 932], ["landscape", 932, 430]]) {
       await page.setViewport({ width: w, height: h, deviceScaleFactor: 1.4 });

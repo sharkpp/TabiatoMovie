@@ -121,7 +121,7 @@ select.textin{flex:none}
   .logo small{display:none}
   main{flex-direction:column;flex:none}
   #center{order:1;padding:10px 12px 6px;justify-content:flex-start;
-    position:sticky;top:50px;z-index:30}
+    position:sticky;top:0;z-index:30}
   #left,#right{order:2;width:auto;border:none;border-top:1px solid var(--line);overflow:visible;display:none;padding-bottom:96px}
   body[data-mtab="files"] #left,body[data-mtab="settings"] #right{display:block}
   .tabs{display:none}
@@ -146,7 +146,7 @@ select.textin{flex:none}
 </head>
 <body data-mtab="files">
 <header>
-  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.0</small></span>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.1</small></span>
   <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
   <span class="spacer"></span>
   <span class="saved">ファイルはこの端末の中だけで処理されます</span>
@@ -173,7 +173,7 @@ select.textin{flex:none}
     <div id="fileErrors"></div>
     <h2>トラック</h2>
     <div id="trackList"><p class="muted">まだありません。GPX/KML/KMZを追加してください。</p></div>
-    <h2>写真 <span id="photoCount"></span></h2>
+    <h2>写真 <span id="photoCount"></span> <button class="btn" id="photoClearBtn" style="float:right;padding:4px 10px;font-size:12px;display:none">全削除</button></h2>
     <div class="thumbs" id="photoGrid"></div>
     <div id="photoWarn"></div>
     <div id="photoDetail"></div>
@@ -354,7 +354,7 @@ select.textin{flex:none}
 <div class="toast" id="toast"></div>
 <script>
 "use strict";
-/* たびあとムービー（仮称） v0.3.0 — Phase 0
+/* たびあとムービー（仮称） v0.3.1 — Phase 0
    GPX/KML/KMZ + 位置情報付き写真 -> 地図トラッキング動画。完全クライアントサイド。 */
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.min(b,Math.max(a,v));
@@ -521,7 +521,7 @@ async function parseKMZ(buf,name){
 function parseEXIF(buf){
   const dv=new DataView(buf);
   if(buf.byteLength<4 || dv.getUint16(0)!==0xFFD8) return null;
-  let off=2, exifResult=null;
+  let off=2, exifResult=null, hasXmp=false;
   while(off+4<=buf.byteLength){
     const marker=dv.getUint16(off);
     if((marker&0xFF00)!==0xFF00) break;
@@ -536,6 +536,7 @@ function parseEXIF(buf){
       /* XMPにGPSが書かれている写真への対応 */
       const head=new TextDecoder().decode(new Uint8Array(buf,off+4,29));
       if(head.startsWith("http://ns.adobe.com/xap/1.0/")){
+        hasXmp=true;
         const xmp=new TextDecoder().decode(new Uint8Array(buf,off+4,size-2));
         const la=xmp.match(/GPSLatitude[\s=>"]+([0-9.]+),([0-9.]+)([NS])/);
         const lo=xmp.match(/GPSLongitude[\s=>"]+([0-9.]+),([0-9.]+)([EW])/);
@@ -549,7 +550,9 @@ function parseEXIF(buf){
     if(marker===0xFFDA) break;
     off+=2+size;
   }
-  return exifResult;
+  if(exifResult&&exifResult.diag) exifResult.diag.hasXmp=hasXmp;
+  return exifResult||{lat:null,lon:null,ele:null,time:null,
+    diag:{hasExif:false,hasGpsIfd:false,gpsTags:null,hasXmp}};
 }
 function parseTIFF(dv,base){
   const le=dv.getUint16(base)===0x4949;
@@ -621,9 +624,12 @@ function parseTIFF(dv,base){
       if(m) time=new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+m[6]).getTime();
     }
   }
-  const gpsPtr=long(ifd0[0x8825]);
+  let gpsPtr=long(ifd0[0x8825]);
+  if(!gpsPtr&&exifPtr) gpsPtr=long(readIFD(exifPtr)[0x8825]);
+  let gpsTags=null;
   if(gpsPtr){
     const gps=readIFD(gpsPtr);
+    gpsTags=Object.keys(gps).map(Number);
     const latRef=ascii(gps[1]), latVals=rationals(gps[2]);
     const lonRef=ascii(gps[3]), lonVals=rationals(gps[4]);
     if(latVals&&latVals.length>=3) lat=(latVals[0]+latVals[1]/60+latVals[2]/3600)*(latRef==="S"?-1:1);
@@ -632,7 +638,7 @@ function parseTIFF(dv,base){
     if(alt&&alt.length) ele=alt[0];
     if(lat===0&&lon===0){ lat=null; lon=null; }
   }
-  return {lat,lon,ele,time};
+  return {lat,lon,ele,time,diag:{hasExif:true,hasGpsIfd:!!gpsPtr,gpsTags}};
 }
 
 /* ---------- 状態 ---------- */
@@ -1602,6 +1608,7 @@ async function addPhoto(item){
     id:++photoSeq,name:item.name,bitmap,
     lat:exif?exif.lat:null,lon:exif?exif.lon:null,ele:exif?exif.ele:null,
     time:exif?exif.time:null,manualLat:null,manualLon:null,
+    diag:exif?exif.diag:null,
     thumbURL:URL.createObjectURL(blob),
   });
 }
@@ -1649,6 +1656,7 @@ function renderTrackList(){
 function renderPhotos(){
   const grid=$("#photoGrid");
   $("#photoCount").textContent=state.photos.length?`${state.photos.length}枚`:"";
+  $("#photoClearBtn").style.display=state.photos.length?"":"none";
   grid.innerHTML=state.photos.map(p=>{
     const pos=photoPos(p);
     const label=p.time?fmtClock(p.time):(pos?"位置あり":"位置なし");
@@ -1661,7 +1669,7 @@ function renderPhotos(){
   const noPos=state.photos.filter(p=>!photoPos(p)).length;
   const timeOnly=state.photos.filter(p=>p.lat==null&&p.time).length;
   $("#photoWarn").innerHTML=(noPos||timeOnly)
-    ? `<p class="warnline">${noPos?`位置なし ${noPos}枚（押して現在位置に置けます）`:""}${noPos&&timeOnly?"<br>":""}${timeOnly?`時刻のみ ${timeOnly}枚（位置は推定）`:""}</p>`
+    ? `<p class="warnline">${noPos?`位置なし ${noPos}枚（写真を押すと診断が出ます。EXIFはあるのにGPSタグが無い場合は、選択時に位置情報が取り除かれているか、撮影時に記録されていません）`:""}${noPos&&timeOnly?"<br>":""}${timeOnly?`時刻のみ ${timeOnly}枚（位置は推定）`:""}</p>`
     : "";
   /* タイムラインの写真マーカー */
   $("#photoMarks").innerHTML=[...state.photoTriggers.values()]
@@ -1676,7 +1684,8 @@ function renderPhotoDetail(){
   el.innerHTML=`<div class="card" style="margin-top:10px">
     <b style="font-size:13px;word-break:break-all">${escapeHTML(p.name)}</b>
     <p class="muted">${p.time?`撮影 ${new Date(p.time).toLocaleString("ja-JP")}`:"撮影時刻なし"}<br>
-    ${pos?`位置 ${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)}${pos.estimated?"（推定）":""}`:"位置なし"}</p>
+    ${pos?`位置 ${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)}${pos.estimated?"（推定）":""}`:"位置なし"}
+    ${!pos&&p.diag?`<br>診断: EXIF ${p.diag.hasExif?"あり":"なし"}／GPSタグ ${p.diag.hasGpsIfd?"あり":"なし"}／XMP ${p.diag.hasXmp?"あり":"なし"}`:""}</p>
     <div style="display:flex;gap:8px;margin-top:9px;flex-wrap:wrap">
       <button class="btn" id="photoPlaceBtn">現在位置に置く</button>
       <button class="btn" id="photoDelBtn">削除</button>
@@ -2012,6 +2021,13 @@ function wireUI(){
       else setMobileTab(b.dataset.mtab);
     };
   });
+  $("#photoClearBtn").onclick=()=>{
+    if(!state.photos.length) return;
+    if(!confirm(`写真${state.photos.length}枚をすべて削除しますか？`)) return;
+    for(const ph of state.photos){ if(ph.thumbURL) URL.revokeObjectURL(ph.thumbURL); }
+    state.photos=[]; state.selectedPhoto=null;
+    afterDataChange(); toast("写真をすべて削除しました");
+  };
   $("#exportBtn").onclick=runExport;
   $("#exportCancel").onclick=()=>{ state.exportCancel=true; };
   window.addEventListener("resize",fitPreview);

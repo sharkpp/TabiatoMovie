@@ -102,6 +102,9 @@ select.textin{flex:none}
 .tabs{display:flex;gap:4px;margin-bottom:4px;position:sticky;top:-14px;background:var(--panel);padding:14px 0 8px;z-index:2}
 .tabs a{flex:1;text-align:center;padding:7px 0;font-size:12.5px;white-space:nowrap;color:var(--muted);border-radius:8px;background:var(--panel2);text-decoration:none}
 .tabs a:hover{color:var(--text)}
+.tabs a.on{color:var(--text);background:var(--accent,#2f6fed);color:#fff}
+.tabpage{display:none}
+.tabpage.on{display:block}
 .progress{height:8px;border-radius:4px;background:var(--line);margin-top:12px;overflow:hidden;display:none}
 .progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent2),var(--accent))}
 .bigbtn{width:100%;justify-content:center;padding:12px;font-size:15px;border-radius:11px;margin-top:12px}
@@ -124,7 +127,6 @@ select.textin{flex:none}
     position:sticky;top:0;z-index:30}
   #left,#right{order:2;width:auto;border:none;border-top:1px solid var(--line);overflow:visible;display:none;padding-bottom:96px}
   body[data-mtab="files"] #left,body[data-mtab="settings"] #right{display:block}
-  .tabs{display:none}
   #tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;background:#161b22;border-top:1px solid var(--line);
     padding:8px 4px calc(10px + env(safe-area-inset-bottom));z-index:40}
   #tabbar button{flex:1;background:none;border:none;color:var(--muted);font-size:11.5px;padding:2px 0}
@@ -146,7 +148,7 @@ select.textin{flex:none}
 </head>
 <body data-mtab="files">
 <header>
-  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.6</small></span>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.7</small></span>
   <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
   <span class="spacer"></span>
   <span class="saved">ファイルはこの端末の中だけで処理されます</span>
@@ -215,6 +217,7 @@ select.textin{flex:none}
       <a href="#secMap">地図</a><a href="#secMove">動き</a><a href="#secPhoto">写真</a><a href="#secView">表示</a><a href="#secExport">書き出し</a>
     </nav>
 
+    <div class="tabpage" data-page="secMap">
     <h2 id="secMap">地図</h2>
     <div class="ctl"><span class="lab">地図を表示</span><button class="toggle" id="mapOn" aria-label="地図を表示"></button></div>
     <div class="ctl"><span class="lab">種類</span>
@@ -243,6 +246,8 @@ select.textin{flex:none}
     <div class="ctl"><span class="lab">速度でズームを変える<small>速いほど引いて、遅いほど寄る</small></span>
       <button class="toggle off" id="autoZoom" aria-label="速度でズームを変える"></button></div>
 
+    </div>
+    <div class="tabpage" data-page="secMove">
     <h2 id="secMove">トラッキング</h2>
     <div class="ctl"><span class="lab">進み方</span>
       <span class="seg" id="paceSeg">
@@ -262,6 +267,8 @@ select.textin{flex:none}
     <div class="ctl"><span class="lab">タイトル</span>
       <input class="textin" id="titleIn" type="text" value="" placeholder="例：京都・鴨川ライド" style="flex:1"></div>
 
+    </div>
+    <div class="tabpage" data-page="secPhoto">
     <h2 id="secPhoto">写真の表示</h2>
     <div class="ctl"><span class="lab">出す条件</span>
       <span class="seg" id="photoCondSeg">
@@ -301,17 +308,16 @@ select.textin{flex:none}
     <div class="ctl"><span class="lab">カメラ時刻のずれ補正<small>写真の撮影時刻に足す</small></span>
       <span class="num"><input id="tzOffsetIn" type="number" value="0" min="-720" max="720" step="1"><span>分</span></span></div>
 
+    </div>
+    <div class="tabpage" data-page="secView">
     <h2 id="secView">表示</h2>
     <div class="ctl"><span class="lab">距離・経過・速度（HUD）</span><button class="toggle" id="hudOn" aria-label="HUD"></button></div>
     <div class="ctl"><span class="lab">写真ピン</span><button class="toggle" id="pinsOn" aria-label="写真ピン"></button></div>
     <div class="ctl"><span class="lab">冒頭タイトルカード</span><button class="toggle" id="introOn" aria-label="冒頭タイトルカード"></button></div>
 
-    <h2 id="secExport">書き出し</h2>
-    <div class="seg" id="exportTabs" style="display:flex;margin-bottom:10px">
-      <button data-etab="format" class="on" style="flex:1">形式・サイズ</button>
-      <button data-etab="file" style="flex:1">ファイル・情報</button>
     </div>
-    <div id="etab-format">
+    <div class="tabpage" data-page="secExport">
+    <h2 id="secExport">書き出し</h2>
     <div class="ctl"><span class="lab">解像度</span>
       <span class="seg" id="resSeg">
         <button data-res="1280x720">720p</button><button data-res="1920x1080" class="on">1080p</button><button data-res="3840x2160">4K</button>
@@ -331,14 +337,11 @@ select.textin{flex:none}
     <div class="ctl"><span class="lab">ビットレート</span>
       <span class="seg" id="bitrateSeg"><button data-br="auto" class="on">自動</button><button data-br="manual">指定</button></span>
       <span class="num"><input id="bitrateIn" type="number" value="12" min="1" max="100" step="1"><span>Mbps</span></span></div>
-    </div>
-    <div id="etab-file" style="display:none">
     <div class="ctl"><span class="lab">ファイル名</span>
       <input class="textin" id="fileNameIn" type="text" value="tabiato-movie" style="flex:1;text-align:right"></div>
     <div class="ctl"><span class="lab">位置情報を付ける<small>出発地点。MP4のみ</small></span>
       <button class="toggle" id="geoMetaOn" aria-label="位置情報を付ける"></button></div>
     <p class="note">タイトルと撮影日（トラックの開始時刻）も動画のメタ情報に入ります。位置情報は出発地点の座標です。</p>
-    </div>
     <p class="note" id="exportNote"></p>
     <button class="btn primary bigbtn" id="exportBtn" disabled>書き出し開始</button>
     <button class="btn bigbtn" id="exportCancel" style="display:none">中止する</button>
@@ -355,6 +358,7 @@ select.textin{flex:none}
     <p class="note" style="margin-top:18px">地図タイルの出典は動画内にも表示されます。
     標準／淡色／航空写真は<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>（国土地理院、日本国内のみ）。
     ダークは淡色タイルを反転加工したものです。アイコンは Tabler Icons（MIT）。</p>
+    </div>
   </aside>
 </main>
 <nav id="tabbar">
@@ -1446,15 +1450,17 @@ function muxMP4(samples,W,H,fps,avcC,meta){
   const duration=samples.length*delta;
   const ftyp=box("ftyp",enc.encode("isom"),u32s(0x200),enc.encode("isomiso2avc1mp41"));
   const buildMoov=(mdatDataOffset)=>{
-    const mvhd=box("mvhd",u32s(0,0,0,timescale,duration),u32s(0x00010000),
+    const macTime=meta&&meta.creation
+      ? Math.max(0,Math.floor(Date.parse(meta.creation)/1000)+2082844800) : 0;
+    const mvhd=box("mvhd",u32s(0,macTime,macTime,timescale,duration),u32s(0x00010000),
       u16s(0x0100,0),u32s(0,0),
       u32s(0x00010000,0,0,0,0x00010000,0,0,0,0x40000000),
       zeros(24),u32s(2));
-    const tkhd=box("tkhd",u32s(0x00000007,0,0,1,0,duration),u32s(0,0),
+    const tkhd=box("tkhd",u32s(0x00000007,macTime,macTime,1,0,duration),u32s(0,0),
       u16s(0,0,0,0),
       u32s(0x00010000,0,0,0,0x00010000,0,0,0,0x40000000),
       u32s(W<<16,H<<16));
-    const mdhd=box("mdhd",u32s(0,0,0,timescale,duration),u16s(0x55c4,0));
+    const mdhd=box("mdhd",u32s(0,macTime,macTime,timescale,duration),u16s(0x55c4,0));
     const hdlr=box("hdlr",u32s(0),enc.encode("vide"),u32s(0,0,0),enc.encode("VideoHandler\0"));
     const vmhd=box("vmhd",u32s(1),u16s(0,0,0,0));
     const url=box("url ",u32s(1));
@@ -1493,23 +1499,24 @@ function muxMP4(samples,W,H,fps,avcC,meta){
     const minf=box("minf",vmhd,dinf,stbl);
     const mdia=box("mdia",mdhd,hdlr,minf);
     const trak=box("trak",tkhd,mdia);
-    let udta=null;
+    let metaBox=null;
     if(meta&&(meta.title||meta.lat!=null)){
-      const parts=[];
+      const dataAtom=(text)=>box("data",u32s(1,0),enc.encode(text));
+      const items=[];
+      if(meta.title) items.push(box(new Uint8Array([0xa9,0x6e,0x61,0x6d]),dataAtom(meta.title)));
+      if(meta.creation) items.push(box(new Uint8Array([0xa9,0x64,0x61,0x79]),dataAtom(meta.creation)));
+      let keys=null;
       if(meta.lat!=null){
         const iso=`${meta.lat>=0?"+":"-"}${Math.abs(meta.lat).toFixed(6)}${meta.lon>=0?"+":"-"}${Math.abs(meta.lon).toFixed(6)}/`;
-        parts.push(box(new Uint8Array([0xa9,0x78,0x79,0x7a]),enc.encode(iso)));
-        const keys=box("keys",u32s(0,1),box("mdta",enc.encode("com.apple.quicktime.location.ISO6709")));
-        const data=box("data",u32s(1,0),enc.encode(iso));
-        const ilst=box("ilst",box(new Uint8Array([0,0,0,1]),data));
-        const hdlr2=box("hdlr",u32s(0),enc.encode("mdir"),enc.encode("appl"),u32s(0,0),zeros(1));
-        parts.push(box("meta",u32s(0),hdlr2,keys,ilst));
+        keys=box("keys",u32s(0,1),
+          box("mdta",enc.encode("com.apple.quicktime.location.ISO6709")));
+        items.push(box(new Uint8Array([0,0,0,1]),dataAtom(iso)));
+        items.push(box(new Uint8Array([0xa9,0x78,0x79,0x7a]),dataAtom(iso)));
       }
-      if(meta.title) parts.push(box(new Uint8Array([0xa9,0x6e,0x61,0x6d]),enc.encode(meta.title)));
-      if(meta.creation) parts.push(box(new Uint8Array([0xa9,0x64,0x61,0x79]),enc.encode(meta.creation)));
-      udta=box("udta",...parts);
+      const hdlr2=box("hdlr",u32s(0,0),enc.encode("mdir"),enc.encode("appl"),u32s(0,0),zeros(1));
+      metaBox=box("meta",u32s(0),hdlr2,...(keys?[keys]:[]),box("ilst",...items));
     }
-    return box("moov",mvhd,trak,...(udta?[udta]:[]));
+    return box("moov",mvhd,trak,...(metaBox?[metaBox]:[]));
   };
   /* moovサイズはオフセット値に依らないので一度測る */
   const moovSize=buildMoov(0).byteLength;
@@ -2084,11 +2091,17 @@ function wireUI(){
     drawPreview(); saveSettings();
   });
   $("#fileNameIn").addEventListener("input",()=>{ fileNameManual=true; });
-  document.querySelectorAll("#exportTabs button").forEach(b=>b.onclick=()=>{
-    document.querySelectorAll("#exportTabs button").forEach(x=>x.classList.toggle("on",x===b));
-    $("#etab-format").style.display=b.dataset.etab==="format"?"":"none";
-    $("#etab-file").style.display=b.dataset.etab==="file"?"":"none";
+  const selectSection=(id)=>{
+    document.querySelectorAll(".tabpage").forEach(pg=>
+      pg.classList.toggle("on",pg.dataset.page===id));
+    document.querySelectorAll(".tabs a").forEach(a=>
+      a.classList.toggle("on",a.getAttribute("href")==="#"+id));
+  };
+  window.__selectSection=selectSection;
+  document.querySelectorAll(".tabs a").forEach(a=>a.onclick=(e)=>{
+    e.preventDefault(); selectSection(a.getAttribute("href").slice(1));
   });
+  selectSection("secMap");
   const geoBtn=$("#geoMetaOn");
   const syncGeo=()=>geoBtn.classList.toggle("off",!settings.geoMeta);
   geoBtn.onclick=()=>{ settings.geoMeta=!settings.geoMeta; syncGeo(); saveSettings(); };
@@ -2119,12 +2132,12 @@ function wireUI(){
     if(window.matchMedia("(max-width:900px) and (orientation:portrait)").matches){
       setMobileTab("settings");
     }
-    $("#secExport").scrollIntoView({behavior:"smooth",block:"start"});
+    window.__selectSection("secExport");
   };
   document.querySelectorAll("#tabbar button").forEach(b=>{
     b.onclick=()=>{
       if(b.dataset.mtab==="export"){ setMobileTab("settings");
-        setTimeout(()=>$("#secExport").scrollIntoView({behavior:"smooth"}),50); }
+        window.__selectSection("secExport"); }
       else setMobileTab(b.dataset.mtab);
     };
   });

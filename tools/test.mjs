@@ -261,6 +261,56 @@ try {
   check("zip import track+photo with EXIF GPS",
     zipRes.dt === 1 && zipRes.dp === 1 && Math.abs(zipRes.lat - 35.005) < 1e-6);
 
+
+  // --- v0.3.4: OffsetTimeOriginal sign, EXIF-time + XMP GPS ---
+  const v34 = await page.evaluate(() => {
+    const T = window.__tabiato;
+    // 最小TIFF: IFD0 -> ExifIFD(DateTimeOriginal + OffsetTimeOriginal)
+    const buildExifJpeg = (dto, off, extraSeg) => {
+      const tiff = new Uint8Array(83);
+      const dv = new DataView(tiff.buffer);
+      tiff.set([0x49, 0x49]); dv.setUint16(2, 42, true); dv.setUint32(4, 8, true);
+      dv.setUint16(8, 1, true);                       // IFD0: 1 entry
+      dv.setUint16(10, 0x8769, true); dv.setUint16(12, 4, true);
+      dv.setUint32(14, 1, true); dv.setUint32(18, 26, true); // ExifIFD at 26
+      dv.setUint16(26, 2, true);                      // ExifIFD: 2 entries
+      dv.setUint16(28, 0x9003, true); dv.setUint16(30, 2, true);
+      dv.setUint32(32, 20, true); dv.setUint32(36, 56, true);
+      dv.setUint16(40, 0x9011, true); dv.setUint16(42, 2, true);
+      dv.setUint32(44, 7, true); dv.setUint32(48, 76, true);
+      const enc = new TextEncoder();
+      tiff.set(enc.encode(dto + "\0"), 56);
+      tiff.set(enc.encode(off + "\0"), 76);
+      const payload = new Uint8Array(6 + tiff.length);
+      payload.set(enc.encode("Exif\0\0")); payload.set(tiff, 6);
+      const seg = new Uint8Array(4 + payload.length);
+      seg.set([0xFF, 0xE1, (payload.length + 2) >> 8, (payload.length + 2) & 255]);
+      seg.set(payload, 4);
+      const parts = [[0xFF, 0xD8], seg, ...(extraSeg ? [extraSeg] : []), [0xFF, 0xD9]];
+      const jpg = new Uint8Array(parts.reduce((n, a) => n + a.length, 0));
+      let o = 0; for (const a of parts) { jpg.set(a, o); o += a.length; }
+      return jpg.buffer;
+    };
+    // 壁時計12:00 +09:00 は 03:00 UTC（ブラウザTZによらない）
+    const a = T.parseEXIF(buildExifJpeg("2026:01:01 12:00:00", "+09:00"));
+    const b = T.parseEXIF(buildExifJpeg("2026:01:01 12:00:00", "-05:00"));
+    // EXIFに時刻だけ（GPSなし）+ 後続XMPにGPS
+    const xmp = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:exif="http://ns.adobe.com/exif/1.0/" exif:GPSLatitude="35,0.300N" exif:GPSLongitude="135,45.900E"/></rdf:RDF></x:xmpmeta>`;
+    const xp = new TextEncoder().encode("http://ns.adobe.com/xap/1.0/\0" + xmp);
+    const xseg = new Uint8Array(4 + xp.length);
+    xseg.set([0xFF, 0xE1, (xp.length + 2) >> 8, (xp.length + 2) & 255]);
+    xseg.set(xp, 4);
+    const c = T.parseEXIF(buildExifJpeg("2026:01:01 12:00:00", "+09:00", xseg));
+    return { a: a && a.time, b: b && b.time, clat: c && c.lat, ctime: c && c.time };
+  });
+  console.log("v34:", JSON.stringify(v34));
+  check("OffsetTimeOriginal +09:00 -> 03:00 UTC",
+    v34.a === Date.UTC(2026, 0, 1, 3, 0, 0));
+  check("OffsetTimeOriginal -05:00 -> 17:00 UTC",
+    v34.b === Date.UTC(2026, 0, 1, 17, 0, 0));
+  check("EXIF time + XMP GPS both read",
+    Math.abs(v34.clat - 35.005) < 1e-6 && v34.ctime === Date.UTC(2026, 0, 1, 3, 0, 0));
+
   if (process.argv.includes("shots")) {
     for (const [name, w, h] of [["desktop", 1600, 1000], ["portrait", 430, 932], ["landscape", 932, 430]]) {
       await page.setViewport({ width: w, height: h, deviceScaleFactor: 1.4 });

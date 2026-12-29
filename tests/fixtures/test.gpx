@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1">
+<trk><name>test</name><trkseg>
+<trkpt lat="35.0000" lon="135.7600"><ele>40</ele><time>2026-12-29T05:00:00Z</time></trkpt>
+<trkpt lat="35.0050" lon="135.7650"><ele>55</ele><time>2026-12-29T05:10:00Z</time></trkpt>
+<trkpt lat="35.0100" lon="135.7700"><ele>70</ele><time>2026-12-29T05:20:00Z</time></trkpt>
+</trkseg></trk></gpx>

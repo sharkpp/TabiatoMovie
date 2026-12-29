@@ -1,0 +1,1789 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>たびあとムービー（仮称）— GPX/KMLと写真から位置情報トラッキング動画</title>
+<meta name="description" content="GPX/KML/KMZと位置情報付き写真をブラウザ内だけで解析し、地図上をたどるトラッキング動画を作るウェブアプリ。ファイルはサーバーへ送信されません。">
+<style>
+:root{
+  --bg:#0d1117; --panel:#12171f; --panel2:#1a212c; --line:#2a323d; --line2:#35424f;
+  --text:#e6edf3; --muted:#8fa3b5; --faint:#7d8b9a; --accent:#ff7a45; --accent2:#ffb03a;
+  --teal:#2e6f79; --cyan:#57c7d4; --warn:#e8b13c; --danger:#ff6b6b;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;background:var(--bg);color:var(--text);
+  display:flex;flex-direction:column;overflow:hidden}
+button{font:inherit;cursor:pointer}
+header{flex:none;height:54px;display:flex;align-items:center;gap:14px;padding:0 16px;background:#161b22;border-bottom:1px solid var(--line)}
+.logo{font-weight:700;font-size:17px;white-space:nowrap}
+.logo .dot{color:var(--accent)}
+.logo small{color:var(--faint);font-weight:400;font-size:11px;margin-left:6px}
+.proj{color:var(--muted);font-size:13px;border-left:1px solid var(--line);padding-left:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spacer{flex:1}
+.saved{color:var(--faint);font-size:12px;white-space:nowrap}
+.btn{background:#212a35;color:var(--text);border:1px solid var(--line2);border-radius:8px;padding:7px 14px;font-size:13px;
+  display:inline-flex;align-items:center;gap:6px;min-height:36px}
+.btn:hover{border-color:#46586a}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#1a120b;font-weight:700}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn svg{width:16px;height:16px;flex:none}
+.seg{display:inline-flex;background:var(--bg);border:1px solid var(--line2);border-radius:8px;overflow:hidden;flex:none}
+.seg button{background:none;border:none;color:var(--muted);padding:6px 10px;font-size:12px;white-space:nowrap;min-height:32px}
+.seg button.on{background:var(--teal);color:#fff;font-weight:700}
+.seg button:disabled{opacity:.4;cursor:not-allowed}
+main{flex:1;display:flex;min-height:0}
+.panel{background:var(--panel);padding:14px;overflow-y:auto;overscroll-behavior:contain}
+#left{width:302px;flex:none;border-right:1px solid var(--line)}
+#right{width:336px;flex:none;border-left:1px solid var(--line)}
+h2{font-size:12px;color:var(--muted);letter-spacing:.12em;margin:18px 0 9px;font-weight:700}
+h2:first-child{margin-top:0}
+.drop{border:1.6px dashed #3d5a66;border-radius:12px;padding:16px 12px;text-align:center;background:#10202a}
+.drop.over{border-color:var(--accent);background:#1d2a33}
+.drop b{font-size:14px;display:block;margin-bottom:5px}
+.drop p{font-size:11.5px;color:var(--muted);line-height:1.55}
+.drop .row{display:flex;gap:8px;justify-content:center;margin-top:11px;flex-wrap:wrap}
+.card{background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:11px 12px;margin-bottom:9px}
+.track{display:flex;align-items:center;gap:9px}
+.swatch{width:11px;height:11px;border-radius:50%;flex:none}
+.track>span:nth-child(2){flex:1;min-width:0}
+.track b{font-size:13px;display:block;overflow-wrap:anywhere}
+.track small,.muted{color:var(--muted);font-size:11.5px;line-height:1.5}
+.iconbtn{background:none;border:none;color:var(--muted);padding:6px;border-radius:7px;flex:none}
+.iconbtn:hover{color:var(--text);background:#242e3a}
+.iconbtn svg{width:16px;height:16px;display:block}
+.toggle{margin-left:auto;width:38px;height:22px;border-radius:11px;background:var(--teal);position:relative;flex:none;border:none;padding:0}
+.toggle:after{content:"";position:absolute;right:2px;top:2px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s,right .15s}
+.toggle.off{background:#39434f}
+.toggle.off:after{right:auto;left:2px;background:#aeb9c4}
+.thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.thumb{aspect-ratio:4/3;border-radius:7px;position:relative;overflow:hidden;background:#242e3a;border:none;padding:0}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.thumb i{position:absolute;left:4px;bottom:3px;font-style:normal;font-size:9px;background:rgba(0,0,0,.6);color:#fff;padding:1px 5px;border-radius:4px}
+.thumb.warn{outline:2px solid var(--warn);outline-offset:-2px}
+.thumb.sel{outline:2px solid var(--accent);outline-offset:-2px}
+.warnline{color:var(--warn);font-size:12px;margin-top:8px;line-height:1.6}
+.errline{color:var(--danger);font-size:12px;margin-top:8px;line-height:1.6;word-break:break-all}
+.note{font-size:11.5px;color:var(--faint);line-height:1.65;margin-top:8px}
+.note a{color:var(--cyan)}
+#center{flex:1;display:flex;flex-direction:column;justify-content:center;padding:16px 18px 12px;min-width:0;background:#0a0e13}
+.stage{flex:none;display:flex;align-items:center;justify-content:center;min-height:0}
+.frame{position:relative;border-radius:14px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.55);background:#101b26;max-width:100%}
+.frame canvas{display:block;width:100%;height:100%}
+.empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  text-align:center;padding:24px;background:radial-gradient(ellipse at 50% 40%,#16283a,#0d1620 75%)}
+.empty b{font-size:19px}
+.empty p{color:var(--muted);font-size:13px;line-height:1.7;max-width:460px}
+.timeline{flex:none;padding-top:13px}
+.tlrow{display:flex;align-items:center;gap:12px}
+.play{width:42px;height:42px;border-radius:50%;background:var(--accent);border:none;display:flex;align-items:center;justify-content:center;flex:none}
+.play svg{width:18px;height:18px}
+.play:disabled{opacity:.45}
+.time{font-size:12.5px;color:#c7d3df;white-space:nowrap;font-variant-numeric:tabular-nums}
+.scrubwrap{flex:1;position:relative;height:36px}
+.scrubwrap input[type=range]{position:absolute;left:0;right:0;top:8px;width:100%;accent-color:var(--accent);height:20px}
+.marks{position:absolute;left:8px;right:8px;top:1px;height:8px;pointer-events:none}
+.marks i{position:absolute;top:0;width:2px;height:8px;background:var(--cyan);border-radius:1px;transform:translateX(-1px)}
+.ctl{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6.5px 0;font-size:13px}
+.ctl .lab{min-width:0}
+.ctl .lab small{display:block;color:var(--faint);font-size:11px;margin-top:1px;line-height:1.45}
+.num{display:flex;align-items:baseline;background:var(--bg);border:1px solid var(--line2);border-radius:8px;padding:5px 9px;min-width:92px;flex:none}
+.num input{flex:1;min-width:0;background:none;border:none;color:var(--text);font:inherit;text-align:right;font-variant-numeric:tabular-nums;outline:none}
+.num span{color:var(--faint);font-size:11px;margin-left:5px;white-space:nowrap}
+.textin{background:var(--bg);border:1px solid var(--line2);border-radius:8px;padding:7px 11px;color:var(--text);font:inherit;font-size:13px;min-width:0}
+input[type=range].wide{width:140px;accent-color:var(--accent);flex:none}
+select.textin{flex:none}
+.tabs{display:flex;gap:4px;margin-bottom:4px;position:sticky;top:-14px;background:var(--panel);padding:14px 0 8px;z-index:2}
+.tabs a{flex:1;text-align:center;padding:7px 0;font-size:12.5px;white-space:nowrap;color:var(--muted);border-radius:8px;background:var(--panel2);text-decoration:none}
+.tabs a:hover{color:var(--text)}
+.progress{height:8px;border-radius:4px;background:var(--line);margin-top:12px;overflow:hidden;display:none}
+.progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent2),var(--accent))}
+.bigbtn{width:100%;justify-content:center;padding:12px;font-size:15px;border-radius:11px;margin-top:12px}
+#exportResult{margin-top:12px;display:none}
+#exportResult video{width:100%;border-radius:10px;background:#000}
+#exportResult .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+#tabbar{display:none}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1f2937;color:var(--text);
+  border:1px solid var(--line2);border-radius:11px;padding:11px 18px;font-size:13px;z-index:50;display:none;
+  box-shadow:0 12px 36px rgba(0,0,0,.5);max-width:min(92vw,560px);line-height:1.55}
+@media (max-width:1180px){ #left{width:258px} #right{width:300px} .saved{display:none} }
+@media (max-width:900px) and (orientation:portrait){
+  body{overflow:auto}
+  header{height:50px;padding:0 12px}
+  .proj{display:none}
+  #gotoExport{display:none}
+  .logo small{display:none}
+  main{flex-direction:column;flex:none}
+  #center{order:1;padding:10px 12px 6px;justify-content:flex-start}
+  #left,#right{order:2;width:auto;border:none;border-top:1px solid var(--line);overflow:visible;display:none;padding-bottom:96px}
+  body[data-mtab="files"] #left,body[data-mtab="settings"] #right{display:block}
+  .tabs{display:none}
+  #tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;background:#161b22;border-top:1px solid var(--line);
+    padding:8px 4px calc(10px + env(safe-area-inset-bottom));z-index:40}
+  #tabbar button{flex:1;background:none;border:none;color:var(--muted);font-size:11.5px;padding:2px 0}
+  #tabbar button.on{color:var(--accent2);font-weight:700}
+  #tabbar svg{display:block;margin:0 auto 3px;width:21px;height:21px}
+  .toast{bottom:92px}
+}
+@media (max-height:540px) and (orientation:landscape){
+  header{height:44px}
+  #left{display:none}
+  #right{width:292px}
+  #center{padding:10px 12px 8px}
+  .ctl{padding:5px 0;font-size:12.5px}
+  .tabs a{font-size:11.5px}
+  #right .seg button{padding:6px 7px;font-size:11.5px}
+  h2{margin:13px 0 6px}
+}
+</style>
+</head>
+<body data-mtab="settings">
+<header>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.1.0</small></span>
+  <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
+  <span class="spacer"></span>
+  <span class="saved">ファイルはこの端末の中だけで処理されます</span>
+  <span class="seg" id="aspectSeg" role="group" aria-label="画角">
+    <button data-aspect="16:9" class="on">16:9</button><button data-aspect="9:16">9:16</button>
+    <button data-aspect="1:1">1:1</button><button data-aspect="4:5">4:5</button>
+  </span>
+  <button class="btn primary" id="gotoExport">書き出し</button>
+</header>
+<main>
+  <aside class="panel" id="left">
+    <h2>ファイル</h2>
+    <div class="drop" id="drop">
+      <b>ここにドロップ</b>
+      <p>GPX / KML / KMZ と、位置情報付き写真<br>複数まとめて追加できます</p>
+      <div class="row">
+        <button class="btn" id="addTrackBtn">トラック追加</button>
+        <button class="btn" id="addPhotoBtn">写真追加</button>
+      </div>
+      <div class="row"><button class="btn" id="sampleBtn">サンプルで試す</button></div>
+    </div>
+    <input type="file" id="trackInput" accept=".gpx,.kml,.kmz,application/gpx+xml,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz" multiple hidden>
+    <input type="file" id="photoInput" accept="image/*" multiple hidden>
+    <div id="fileErrors"></div>
+    <h2>トラック</h2>
+    <div id="trackList"><p class="muted">まだありません。GPX/KML/KMZを追加してください。</p></div>
+    <h2>写真 <span id="photoCount"></span></h2>
+    <div class="thumbs" id="photoGrid"></div>
+    <div id="photoWarn"></div>
+    <div id="photoDetail"></div>
+    <p class="note">写真の位置はEXIFのGPS、時刻は撮影時刻（DateTimeOriginal）から読みます。
+    時刻だけの写真はトラックから位置を推定します。どちらも無い写真は一覧で警告し、
+    押して「現在位置に置く」で割り当てられます。</p>
+  </aside>
+
+  <div id="center">
+    <div class="stage" id="stage">
+      <div class="frame" id="frame">
+        <canvas id="preview" width="960" height="540"></canvas>
+        <div class="empty" id="empty">
+          <b>旅の跡を、動画にしよう</b>
+          <p>GPX / KML / KMZ と位置情報付き写真をドロップすると、
+          地図の上をたどりながら、付近の写真が出てくる動画を作れます。</p>
+          <button class="btn primary" id="emptySample">サンプルで試す</button>
+        </div>
+      </div>
+    </div>
+    <div class="timeline">
+      <div class="tlrow">
+        <button class="play" id="playBtn" aria-label="再生／一時停止" disabled>
+          <svg viewBox="0 0 24 24" fill="#1a120b" id="playIcon"><path d="M7 4v16l13-8z"/></svg>
+        </button>
+        <span class="time" id="timeLabel">0:00 / 0:00</span>
+        <div class="scrubwrap">
+          <div class="marks" id="photoMarks"></div>
+          <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="再生位置">
+        </div>
+        <span class="seg" id="graphSeg"><button data-graph="elev" class="on">高度</button><button data-graph="speed">速度</button><button data-graph="none">なし</button></span>
+      </div>
+      <canvas id="graph" height="34" style="width:100%;display:block;margin-top:2px"></canvas>
+    </div>
+  </div>
+
+  <aside class="panel" id="right">
+    <nav class="tabs">
+      <a href="#secMap">地図</a><a href="#secMove">動き</a><a href="#secPhoto">写真</a><a href="#secView">表示</a><a href="#secExport">書き出し</a>
+    </nav>
+
+    <h2 id="secMap">地図</h2>
+    <div class="ctl"><span class="lab">地図を表示</span><button class="toggle" id="mapOn" aria-label="地図を表示"></button></div>
+    <div class="ctl"><span class="lab">種類</span>
+      <span class="seg" id="mapTypeSeg">
+        <button data-map="std">標準</button><button data-map="pale">淡色</button>
+        <button data-map="dark" class="on">ダーク</button><button data-map="photo">航空</button><button data-map="none">なし</button>
+      </span></div>
+    <p class="note" id="mapNote"></p>
+    <div class="ctl"><span class="lab">カメラ</span>
+      <span class="seg" id="cameraSeg">
+        <button data-camera="follow" class="on">追従</button><button data-camera="whole">全体</button><button data-camera="lookahead">先読み</button>
+      </span></div>
+    <div class="ctl"><span class="lab">向き</span>
+      <span class="seg" id="headingSeg">
+        <button data-heading="north" class="on">北固定</button><button data-heading="heading">進行方向</button>
+      </span></div>
+    <div class="ctl"><span class="lab">ズーム<small id="zoomNote">追従時の近さ</small></span>
+      <input type="range" class="wide" id="zoomRange" min="11" max="17" step="0.1" value="14.5"></div>
+    <div class="ctl"><span class="lab">速度でズームを変える<small>速いほど引いて、遅いほど寄る</small></span>
+      <button class="toggle off" id="autoZoom" aria-label="速度でズームを変える"></button></div>
+
+    <h2 id="secMove">トラッキング</h2>
+    <div class="ctl"><span class="lab">進み方</span>
+      <span class="seg" id="paceSeg">
+        <button data-pace="time" class="on">実時間圧縮</button><button data-pace="distance">等速</button>
+      </span></div>
+    <div class="ctl"><span class="lab">動画の長さ</span>
+      <span class="num"><input id="durationIn" type="number" value="30" min="3" max="600" step="1"><span>秒</span></span></div>
+    <div class="ctl"><span class="lab">停滞区間<small>ほぼ止まっている区間の扱い</small></span>
+      <span class="seg" id="dwellSeg">
+        <button data-dwell="shorten" class="on">短縮</button><button data-dwell="keep">そのまま</button><button data-dwell="skip">省略</button>
+      </span></div>
+    <div class="ctl"><span class="lab">ルートの光（グロー）</span><button class="toggle" id="glowOn" aria-label="ルートの光"></button></div>
+    <div class="ctl"><span class="lab">未走行区間</span>
+      <span class="seg" id="remainSeg">
+        <button data-remain="hide">隠す</button><button data-remain="faint">薄く</button><button data-remain="dots" class="on">点線</button>
+      </span></div>
+    <div class="ctl"><span class="lab">タイトル</span>
+      <input class="textin" id="titleIn" type="text" value="" placeholder="例：京都・鴨川ライド" style="flex:1"></div>
+
+    <h2 id="secPhoto">写真の表示</h2>
+    <div class="ctl"><span class="lab">出す条件</span>
+      <span class="seg" id="photoCondSeg">
+        <button data-cond="distance" class="on">距離</button><button data-cond="time">時刻</button><button data-cond="both">両方</button>
+      </span></div>
+    <div class="ctl"><span class="lab">付近とみなす半径</span>
+      <span class="num"><input id="radiusIn" type="number" value="500" min="10" max="20000" step="10"><span>m</span></span></div>
+    <div class="ctl"><span class="lab">出し方</span>
+      <span class="seg" id="photoStyleSeg">
+        <button data-style="pip" class="on">隅に小さく</button><button data-style="large">大きく</button><button data-style="full">全面</button>
+      </span></div>
+    <div class="ctl"><span class="lab">表示時間</span>
+      <span class="num"><input id="photoSecIn" type="number" value="3" min="0.5" max="15" step="0.5"><span>秒</span></span></div>
+    <div class="ctl"><span class="lab">カメラ時刻のずれ補正<small>写真の撮影時刻に足す</small></span>
+      <span class="num"><input id="tzOffsetIn" type="number" value="0" min="-720" max="720" step="1"><span>分</span></span></div>
+
+    <h2 id="secView">表示</h2>
+    <div class="ctl"><span class="lab">距離・経過・速度（HUD）</span><button class="toggle" id="hudOn" aria-label="HUD"></button></div>
+    <div class="ctl"><span class="lab">写真ピン</span><button class="toggle" id="pinsOn" aria-label="写真ピン"></button></div>
+    <div class="ctl"><span class="lab">冒頭タイトルカード</span><button class="toggle" id="introOn" aria-label="冒頭タイトルカード"></button></div>
+
+    <h2 id="secExport">書き出し</h2>
+    <div class="ctl"><span class="lab">解像度</span>
+      <span class="seg" id="resSeg">
+        <button data-res="1280x720">720p</button><button data-res="1920x1080" class="on">1080p</button><button data-res="3840x2160">4K</button>
+      </span></div>
+    <div class="ctl"><span class="lab">幅 × 高さ</span>
+      <span class="num"><input id="outW" type="number" value="1920" min="160" max="7680" step="2"><span>px</span></span>
+      <span class="num"><input id="outH" type="number" value="1080" min="160" max="7680" step="2"><span>px</span></span></div>
+    <div class="ctl"><span class="lab">フレームレート</span>
+      <span class="seg" id="fpsSeg">
+        <button data-fps="24">24</button><button data-fps="30" class="on">30</button><button data-fps="60">60</button>
+      </span></div>
+    <div class="ctl"><span class="lab">ファイル形式</span>
+      <span class="seg" id="formatSeg">
+        <button data-format="mp4" class="on">MP4 (H.264)</button><button data-format="webm">WebM (VP9)</button>
+      </span></div>
+    <p class="note" id="formatNote"></p>
+    <div class="ctl"><span class="lab">ビットレート</span>
+      <span class="seg" id="bitrateSeg"><button data-br="auto" class="on">自動</button><button data-br="manual">指定</button></span>
+      <span class="num"><input id="bitrateIn" type="number" value="12" min="1" max="100" step="1"><span>Mbps</span></span></div>
+    <div class="ctl"><span class="lab">ファイル名</span>
+      <input class="textin" id="fileNameIn" type="text" value="tabiato-movie" style="flex:1;text-align:right"></div>
+    <p class="note" id="exportNote"></p>
+    <button class="btn primary bigbtn" id="exportBtn" disabled>書き出し開始</button>
+    <button class="btn bigbtn" id="exportCancel" style="display:none">中止する</button>
+    <div class="progress" id="exportProgress"><i></i></div>
+    <p class="note" id="exportStatus"></p>
+    <div id="exportResult">
+      <video id="resultVideo" controls playsinline></video>
+      <div class="row">
+        <a class="btn primary" id="resultDownload" download>保存する</a>
+        <button class="btn" id="resultShare" style="display:none">共有する</button>
+      </div>
+      <p class="note" id="resultNote"></p>
+    </div>
+    <p class="note" style="margin-top:18px">地図タイルの出典は動画内にも表示されます。
+    標準／淡色／航空写真は<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>（国土地理院、日本国内のみ）。
+    ダークは淡色タイルを反転加工したものです。アイコンは Tabler Icons（MIT）。</p>
+  </aside>
+</main>
+<nav id="tabbar">
+  <button data-mtab="files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V6a2 2 0 0 1 2-2h4l2 3h6a2 2 0 0 1 2 2v11z"/></svg>ファイル</button>
+  <button data-mtab="settings" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>地図・動き</button>
+  <button data-mtab="export"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16"/></svg>書き出し</button>
+</nav>
+<div class="toast" id="toast"></div>
+<script>
+"use strict";
+/* たびあとムービー（仮称） v0.1.0 — Phase 0
+   GPX/KML/KMZ + 位置情報付き写真 -> 地図トラッキング動画。完全クライアントサイド。 */
+const $ = (s) => document.querySelector(s);
+const clamp = (v,a,b)=>Math.min(b,Math.max(a,v));
+const lerp = (a,b,t)=>a+(b-a)*t;
+const DEG = Math.PI/180;
+function haversine(a,b){
+  const dLat=(b.lat-a.lat)*DEG, dLon=(b.lon-a.lon)*DEG;
+  const s=Math.sin(dLat/2)**2+Math.cos(a.lat*DEG)*Math.cos(b.lat*DEG)*Math.sin(dLon/2)**2;
+  return 6371000*2*Math.asin(Math.min(1,Math.sqrt(s)));
+}
+function bearing(a,b){
+  const y=Math.sin((b.lon-a.lon)*DEG)*Math.cos(b.lat*DEG);
+  const x=Math.cos(a.lat*DEG)*Math.sin(b.lat*DEG)-Math.sin(a.lat*DEG)*Math.cos(b.lat*DEG)*Math.cos((b.lon-a.lon)*DEG);
+  return Math.atan2(y,x);
+}
+/* Web Mercator: world pixel coordinates at zoom z (tile 256) */
+function project(lat,lon,z){
+  const s=256*Math.pow(2,z);
+  const x=(lon+180)/360*s;
+  const sin=Math.sin(clamp(lat,-85.05,85.05)*DEG);
+  const y=(0.5-Math.log((1+sin)/(1-sin))/(4*Math.PI))*s;
+  return {x,y};
+}
+function unproject(x,y,z){
+  const s=256*Math.pow(2,z);
+  const lon=x/s*360-180;
+  const n=Math.PI-2*Math.PI*y/s;
+  const lat=180/Math.PI*Math.atan(0.5*(Math.exp(n)-Math.exp(-n)));
+  return {lat,lon};
+}
+function fmtDur(sec){
+  sec=Math.max(0,Math.round(sec));
+  const h=Math.floor(sec/3600), m=Math.floor(sec%3600/60), s=sec%60;
+  return h>0 ? `${h}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`
+             : `${m}:${String(s).padStart(2,"0")}`;
+}
+function fmtClock(ms){
+  if(!ms) return "";
+  const d=new Date(ms);
+  return `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
+}
+let toastTimer=0;
+function toast(msg){
+  const el=$("#toast"); el.textContent=msg; el.style.display="block";
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.style.display="none",4200);
+}
+
+/* ---------- トラック解析 ---------- */
+const TRACK_COLORS=["#ff7a45","#57c7d4","#ffb03a","#9be15d","#f2789f","#8f9ff2"];
+let trackSeq=0;
+function makeTrack(name,segments){
+  const pts=segments.flat().filter(p=>isFinite(p.lat)&&isFinite(p.lon));
+  let dist=0;
+  for(let i=1;i<pts.length;i++) dist+=haversine(pts[i-1],pts[i]);
+  const times=pts.map(p=>p.time).filter(Boolean);
+  return {id:++trackSeq,name,segments:segments.filter(s=>s.length),points:pts,
+    color:TRACK_COLORS[(trackSeq-1)%TRACK_COLORS.length],enabled:true,
+    dist, t0:times.length?Math.min(...times):null, t1:times.length?Math.max(...times):null};
+}
+function parseGPX(text,name){
+  const doc=new DOMParser().parseFromString(text,"text/xml");
+  if(doc.querySelector("parsererror")) throw new Error("GPXを読み取れませんでした（XMLエラー）");
+  const segments=[];
+  const readPts=(els)=>[...els].map(el=>{
+    const timeEl=el.getElementsByTagName("time")[0];
+    const eleEl=el.getElementsByTagName("ele")[0];
+    return {lat:parseFloat(el.getAttribute("lat")),lon:parseFloat(el.getAttribute("lon")),
+      ele:eleEl?parseFloat(eleEl.textContent):null,
+      time:timeEl?Date.parse(timeEl.textContent):null};
+  }).filter(p=>isFinite(p.lat)&&isFinite(p.lon));
+  for(const seg of doc.getElementsByTagName("trkseg")){
+    const pts=readPts(seg.getElementsByTagName("trkpt"));
+    if(pts.length) segments.push(pts);
+  }
+  if(!segments.length){
+    const rte=readPts(doc.getElementsByTagName("rtept"));
+    if(rte.length) segments.push(rte);
+  }
+  if(!segments.length){
+    const wpt=readPts(doc.getElementsByTagName("wpt"));
+    if(wpt.length) segments.push(wpt);
+  }
+  if(!segments.length) throw new Error("GPXに位置の点が見つかりませんでした");
+  return makeTrack(name,segments);
+}
+function parseKML(text,name){
+  const doc=new DOMParser().parseFromString(text,"text/xml");
+  if(doc.querySelector("parsererror")) throw new Error("KMLを読み取れませんでした（XMLエラー）");
+  const segments=[];
+  const parseCoords=(s)=>s.trim().split(/\s+/).map(tok=>{
+    const [lon,lat,ele]=tok.split(",").map(Number);
+    return {lat,lon,ele:isFinite(ele)?ele:null,time:null};
+  }).filter(p=>isFinite(p.lat)&&isFinite(p.lon));
+  for(const ls of doc.getElementsByTagName("LineString")){
+    const c=ls.getElementsByTagName("coordinates")[0];
+    if(c){ const pts=parseCoords(c.textContent); if(pts.length>1) segments.push(pts); }
+  }
+  /* gx:Track: <when> と <gx:coord> が交互 */
+  for(const trk of doc.getElementsByTagNameNS("*","Track")){
+    const whens=[...trk.getElementsByTagName("when")].map(e=>Date.parse(e.textContent));
+    const coords=[...trk.getElementsByTagNameNS("*","coord")].map(e=>{
+      const [lon,lat,ele]=e.textContent.trim().split(/\s+/).map(Number);
+      return {lat,lon,ele:isFinite(ele)?ele:null};
+    });
+    const pts=coords.map((p,i)=>({...p,time:whens[i]||null})).filter(p=>isFinite(p.lat)&&isFinite(p.lon));
+    if(pts.length>1) segments.push(pts);
+  }
+  if(!segments.length){
+    const pts=[];
+    for(const pm of doc.getElementsByTagName("Placemark")){
+      const pt=pm.getElementsByTagName("Point")[0];
+      const c=pt&&pt.getElementsByTagName("coordinates")[0];
+      if(c) pts.push(...parseCoords(c.textContent));
+    }
+    if(pts.length) segments.push(pts);
+  }
+  if(!segments.length) throw new Error("KMLに位置の点が見つかりませんでした");
+  return makeTrack(name,segments);
+}
+/* KMZ: zipの中の .kml を取り出す（中央ディレクトリを読む最小実装） */
+async function parseKMZ(buf,name){
+  const dv=new DataView(buf), u8=new Uint8Array(buf);
+  let eocd=-1;
+  for(let i=buf.byteLength-22;i>=Math.max(0,buf.byteLength-66000);i--){
+    if(dv.getUint32(i,true)===0x06054b50){ eocd=i; break; }
+  }
+  if(eocd<0) throw new Error("KMZ（zip）として読めませんでした");
+  const count=dv.getUint16(eocd+10,true);
+  let off=dv.getUint32(eocd+16,true);
+  const dec=new TextDecoder();
+  let found=null;
+  for(let i=0;i<count;i++){
+    if(dv.getUint32(off,true)!==0x02014b50) break;
+    const method=dv.getUint16(off+10,true);
+    const compSize=dv.getUint32(off+20,true);
+    const nameLen=dv.getUint16(off+28,true), extraLen=dv.getUint16(off+30,true), commentLen=dv.getUint16(off+32,true);
+    const localOff=dv.getUint32(off+42,true);
+    const fname=dec.decode(u8.subarray(off+46,off+46+nameLen));
+    if(/\.kml$/i.test(fname) && (!found || /doc\.kml$/i.test(fname))){
+      found={method,compSize,localOff,fname};
+    }
+    off+=46+nameLen+extraLen+commentLen;
+  }
+  if(!found) throw new Error("KMZの中にKMLが見つかりませんでした");
+  const lo=found.localOff;
+  if(dv.getUint32(lo,true)!==0x04034b50) throw new Error("KMZの内部構造が壊れています");
+  const nLen=dv.getUint16(lo+26,true), eLen=dv.getUint16(lo+28,true);
+  const dataStart=lo+30+nLen+eLen;
+  const comp=u8.subarray(dataStart,dataStart+found.compSize);
+  let text;
+  if(found.method===0){
+    text=dec.decode(comp);
+  }else if(found.method===8){
+    if(typeof DecompressionStream==="undefined") throw new Error("このブラウザはKMZの展開に対応していません");
+    const stream=new Blob([comp]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    text=await new Response(stream).text();
+  }else{
+    throw new Error("KMZの圧縮形式に対応していません");
+  }
+  return parseKML(text,name);
+}
+
+/* ---------- EXIF（JPEG）解析 ---------- */
+function parseEXIF(buf){
+  const dv=new DataView(buf);
+  if(buf.byteLength<4 || dv.getUint16(0)!==0xFFD8) return null;
+  let off=2;
+  while(off+4<=buf.byteLength){
+    const marker=dv.getUint16(off);
+    if((marker&0xFF00)!==0xFF00) break;
+    const size=dv.getUint16(off+2);
+    if(marker===0xFFE1 && size>8 &&
+       dv.getUint32(off+4)===0x45786966 && dv.getUint16(off+8)===0x0000){
+      return parseTIFF(dv,off+10);
+    }
+    if(marker===0xFFDA) break;
+    off+=2+size;
+  }
+  return null;
+}
+function parseTIFF(dv,base){
+  const le=dv.getUint16(base)===0x4949;
+  const u16=(o)=>dv.getUint16(base+o,le), u32=(o)=>dv.getUint32(base+o,le);
+  if(u16(2)!==42) return null;
+  const typeSize={1:1,2:1,3:2,4:4,5:8,7:1,9:4,10:8};
+  function readIFD(off){
+    const out={};
+    if(off<=0||base+off+2>dv.byteLength) return out;
+    const n=u16(off);
+    for(let i=0;i<n;i++){
+      const e=off+2+i*12;
+      if(base+e+12>dv.byteLength) break;
+      const tag=u16(e), type=u16(e+2), count=u32(e+4);
+      const bytes=(typeSize[type]||1)*count;
+      const valOff=bytes<=4 ? e+8 : u32(e+8);
+      out[tag]={type,count,valOff};
+    }
+    return out;
+  }
+  function ascii(entry){
+    if(!entry) return null;
+    let s="";
+    for(let i=0;i<entry.count;i++){
+      const c=dv.getUint8(base+entry.valOff+i);
+      if(!c) break;
+      s+=String.fromCharCode(c);
+    }
+    return s.trim()||null;
+  }
+  function rationals(entry){
+    if(!entry) return null;
+    const vals=[];
+    for(let i=0;i<entry.count;i++){
+      const o=base+entry.valOff+i*8;
+      const num=entry.type===10?dv.getInt32(o,le):dv.getUint32(o,le);
+      const den=entry.type===10?dv.getInt32(o+4,le):dv.getUint32(o+4,le);
+      vals.push(den?num/den:0);
+    }
+    return vals;
+  }
+  function long(entry){
+    if(!entry) return null;
+    return entry.type===3?u16(entry.valOff):u32(entry.valOff);
+  }
+  const ifd0=readIFD(u32(4));
+  let time=null, lat=null, lon=null, ele=null;
+  const exifPtr=long(ifd0[0x8769]);
+  if(exifPtr){
+    const exif=readIFD(exifPtr);
+    const dto=ascii(exif[0x9003])||ascii(exif[0x9004]);
+    if(dto){
+      const m=dto.match(/(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
+      if(m) time=new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+m[6]).getTime();
+    }
+    const offStr=ascii(exif[0x9011]); /* OffsetTimeOriginal */
+    if(time&&offStr){
+      const m=offStr.match(/([+-])(\d{2}):(\d{2})/);
+      if(m){
+        const tzMin=(+m[2]*60+ +m[3])*(m[1]==="-"?-1:1);
+        time=time + (new Date(time).getTimezoneOffset()+tzMin)*60000;
+      }
+    }
+  }
+  if(!time){
+    const dt=ascii(ifd0[0x0132]);
+    if(dt){
+      const m=dt.match(/(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
+      if(m) time=new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+m[6]).getTime();
+    }
+  }
+  const gpsPtr=long(ifd0[0x8825]);
+  if(gpsPtr){
+    const gps=readIFD(gpsPtr);
+    const latRef=ascii(gps[1]), latVals=rationals(gps[2]);
+    const lonRef=ascii(gps[3]), lonVals=rationals(gps[4]);
+    if(latVals&&latVals.length>=3) lat=(latVals[0]+latVals[1]/60+latVals[2]/3600)*(latRef==="S"?-1:1);
+    if(lonVals&&lonVals.length>=3) lon=(lonVals[0]+lonVals[1]/60+lonVals[2]/3600)*(lonRef==="W"?-1:1);
+    const alt=rationals(gps[6]);
+    if(alt&&alt.length) ele=alt[0];
+    if(lat===0&&lon===0){ lat=null; lon=null; }
+  }
+  return {lat,lon,ele,time};
+}
+
+/* ---------- 状態 ---------- */
+const state={
+  tracks:[], photos:[], errors:[],
+  progress:0, playing:false, lastTick:0,
+  cam:null, /* {x,y,zoom,heading} mercator at zoom 0 scale handled in renderer */
+  journey:null, photoTriggers:new Map(),
+  exporting:false, exportCancel:false,
+  selectedPhoto:null,
+};
+const settings={
+  aspect:"16:9", mapOn:true, mapType:"dark", camera:"follow", heading:"north",
+  zoom:14.5, autoZoom:false, pace:"time", duration:30, dwell:"shorten",
+  glow:true, remain:"dots", title:"",
+  photoCond:"distance", radius:500, photoStyle:"pip", photoSec:3, tzOffsetMin:0,
+  hud:true, pins:true, intro:true, graph:"elev",
+  outW:1920, outH:1080, fps:30, format:"mp4", bitrateAuto:true, bitrateMbps:12,
+};
+const MAP_TYPES={
+  std:{label:"標準（地理院）",url:(z,x,y)=>`https://cyberjapandata.gsi.go.jp/xyz/std/${z}/${x}/${y}.png`,
+    attr:"出典：国土地理院（地理院タイル）",maxZoom:18,bg:"#e8e4d8"},
+  pale:{label:"淡色（地理院）",url:(z,x,y)=>`https://cyberjapandata.gsi.go.jp/xyz/pale/${z}/${x}/${y}.png`,
+    attr:"出典：国土地理院（地理院タイル）",maxZoom:18,bg:"#eef0ea"},
+  dark:{label:"ダーク（淡色タイル反転加工）",url:(z,x,y)=>`https://cyberjapandata.gsi.go.jp/xyz/pale/${z}/${x}/${y}.png`,
+    attr:"出典：国土地理院（地理院タイルを加工）",maxZoom:18,bg:"#101b26",invert:true},
+  photo:{label:"航空写真（地理院）",url:(z,x,y)=>`https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${z}/${x}/${y}.jpg`,
+    attr:"出典：国土地理院（地理院タイル）",maxZoom:18,bg:"#1c2a1e"},
+  none:{label:"地図なし",url:null,attr:"",maxZoom:18,bg:"#101b26"},
+};
+
+/* ---------- 旅程（有効トラックの連結） ---------- */
+function buildJourney(){
+  const tracks=state.tracks.filter(t=>t.enabled&&t.points.length>1);
+  if(!tracks.length){ state.journey=null; state.photoTriggers.clear(); return; }
+  /* 時刻があるトラックは時刻順、なければ追加順 */
+  const ordered=[...tracks].sort((a,b)=>(a.t0||0)-(b.t0||0));
+  const pts=[];
+  for(const tr of ordered){
+    for(const seg of tr.segments){
+      for(let i=0;i<seg.length;i++){
+        pts.push({...seg[i],track:tr,segStart:i===0});
+      }
+    }
+  }
+  /* 累積距離と、停滞を処理した累積「動画内時間の重み」 */
+  let cumDist=0, cumWarp=0;
+  for(let i=0;i<pts.length;i++){
+    if(i>0){
+      const d=pts[i].segStart?0:haversine(pts[i-1],pts[i]);
+      cumDist+=d;
+      let dt=0;
+      if(pts[i].time&&pts[i-1].time&&!pts[i].segStart) dt=Math.max(0,(pts[i].time-pts[i-1].time)/1000);
+      else dt=d/8; /* 時刻なしは 8m/s 相当 */
+      const speed=dt>0?d/dt:0;
+      let w=dt;
+      if(settings.dwell==="shorten"&&speed<0.5&&dt>5) w=5+(dt-5)*0.05;
+      if(settings.dwell==="skip"&&speed<0.5&&dt>5) w=0.001;
+      cumWarp+=w;
+      pts[i].segDist=d; pts[i].segDt=dt; pts[i].speed=speed;
+    }else{ pts[i].segDist=0; pts[i].segDt=0; pts[i].speed=0; }
+    pts[i].cumDist=cumDist; pts[i].cumWarp=cumWarp;
+  }
+  const totalDist=cumDist, totalWarp=Math.max(cumWarp,0.001);
+  for(const p of pts){
+    p.progTime=p.cumWarp/totalWarp;
+    p.progDist=totalDist?p.cumDist/totalDist:0;
+  }
+  const times=pts.map(p=>p.time).filter(Boolean);
+  state.journey={points:pts,totalDist,totalWarp,
+    t0:times.length?Math.min(...times):null,t1:times.length?Math.max(...times):null,
+    tracks:ordered};
+  computePhotoTriggers();
+}
+function progOf(p){ return settings.pace==="distance"?p.progDist:p.progTime; }
+function journeyAt(progress){
+  const j=state.journey; if(!j) return null;
+  const pts=j.points;
+  if(progress<=0) return {...pts[0],index:0,dist:0,speed:pts[0].speed||0,heading:0};
+  if(progress>=1){
+    const p=pts[pts.length-1];
+    return {...p,index:pts.length-1,dist:j.totalDist,speed:0,
+      heading:bearing(pts[Math.max(0,pts.length-2)],p)};
+  }
+  let lo=0,hi=pts.length-1;
+  while(lo<hi){ const mid=(lo+hi)>>1; if(progOf(pts[mid])<progress) lo=mid+1; else hi=mid; }
+  const i=Math.max(1,lo), a=pts[i-1], b=pts[i];
+  const pa=progOf(a), pb=progOf(b);
+  const t=pb>pa?(progress-pa)/(pb-pa):0;
+  return {lat:lerp(a.lat,b.lat,t),lon:lerp(a.lon,b.lon,t),
+    ele:(a.ele!=null&&b.ele!=null)?lerp(a.ele,b.ele,t):(b.ele??a.ele),
+    time:(a.time&&b.time)?lerp(a.time,b.time,t):(b.time||a.time),
+    dist:lerp(a.cumDist,b.cumDist,t),speed:b.speed||0,index:i,
+    heading:bearing(a,b),track:b.track};
+}
+function progressAtTime(ms){
+  const j=state.journey; if(!j||!j.t0) return null;
+  const pts=j.points;
+  for(let i=1;i<pts.length;i++){
+    if(pts[i].time&&pts[i-1].time&&ms<=pts[i].time){
+      const t=(ms-pts[i-1].time)/Math.max(1,pts[i].time-pts[i-1].time);
+      return lerp(progOf(pts[i-1]),progOf(pts[i]),clamp(t,0,1));
+    }
+  }
+  return ms<j.t0?0:1;
+}
+function photoPos(photo){
+  if(photo.lat!=null) return {lat:photo.lat,lon:photo.lon,estimated:false};
+  if(photo.time&&state.journey){
+    const prog=progressAtTime(photo.time+settings.tzOffsetMin*60000);
+    if(prog!=null){ const p=journeyAt(prog); if(p) return {lat:p.lat,lon:p.lon,estimated:true}; }
+  }
+  if(photo.manualLat!=null) return {lat:photo.manualLat,lon:photo.manualLon,estimated:true};
+  return null;
+}
+function computePhotoTriggers(){
+  state.photoTriggers.clear();
+  const j=state.journey; if(!j) return;
+  const dur=settings.duration;
+  const items=[];
+  for(const photo of state.photos){
+    const pos=photoPos(photo);
+    let trigger=null;
+    if(settings.photoCond!=="time"&&pos){
+      /* 現在位置が半径内に入る最初の進捗 */
+      const N=1200;
+      for(let k=0;k<=N;k++){
+        const prog=k/N, cur=journeyAt(prog);
+        if(cur&&haversine(cur,pos)<=settings.radius){ trigger=prog; break; }
+      }
+    }
+    if(settings.photoCond!=="distance"&&photo.time){
+      const tp=progressAtTime(photo.time+settings.tzOffsetMin*60000);
+      if(tp!=null) trigger=(trigger==null)?tp:(settings.photoCond==="both"?Math.max(trigger,tp):tp);
+    }
+    if(trigger!=null) items.push({photo,trigger});
+  }
+  items.sort((a,b)=>a.trigger-b.trigger);
+  /* 重なりは少しずつ後ろへずらして順番に出す */
+  let nextFree=0;
+  for(const it of items){
+    const startSec=Math.max(it.trigger*dur,nextFree);
+    if(startSec>dur) continue;
+    state.photoTriggers.set(it.photo.id,{start:startSec/dur,end:Math.min(1,(startSec+settings.photoSec)/dur)});
+    nextFree=startSec+Math.min(settings.photoSec,2.2);
+  }
+}
+
+/* ---------- 地図タイル ---------- */
+const tileCache=new Map();
+let tileRedrawQueued=false;
+function getTile(type,z,x,y){
+  const key=`${type}/${z}/${x}/${y}`;
+  let entry=tileCache.get(key);
+  if(entry) return entry;
+  entry={img:null,loaded:false,failed:false};
+  tileCache.set(key,entry);
+  const img=new Image();
+  img.crossOrigin="anonymous";
+  img.onload=()=>{ entry.img=img; entry.loaded=true; queueRedraw(); };
+  img.onerror=()=>{ entry.failed=true; };
+  img.src=MAP_TYPES[type].url(z,x,y);
+  return entry;
+}
+function queueRedraw(){
+  if(tileRedrawQueued||state.playing||state.exporting) return;
+  tileRedrawQueued=true;
+  requestAnimationFrame(()=>{ tileRedrawQueued=false; drawPreview(); });
+}
+async function prefetchTiles(onProgress){
+  /* 書き出し範囲のタイルを先に読み込み、欠けを数える */
+  if(!settings.mapOn||settings.mapType==="none"||!state.journey) return {total:0,failed:0};
+  const type=settings.mapType, def=MAP_TYPES[type];
+  const keys=new Set();
+  const steps=Math.max(20,Math.ceil(settings.duration*2));
+  for(let k=0;k<=steps;k++){
+    const cam=cameraFor(k/steps,settings.outW,settings.outH,true);
+    for(const t of tilesForCamera(cam,settings.outW,settings.outH)) keys.add(`${t.z}/${t.x}/${t.y}`);
+  }
+  const list=[...keys];
+  let done=0,failed=0;
+  const queue=[...list];
+  async function worker(){
+    while(queue.length){
+      const key=queue.shift();
+      const [z,x,y]=key.split("/").map(Number);
+      const entry=getTile(type,z,x,y);
+      if(!entry.loaded&&!entry.failed){
+        await new Promise(res=>{
+          const check=()=>{ if(entry.loaded||entry.failed) res(); else setTimeout(check,60); };
+          check();
+        });
+      }
+      if(entry.failed) failed++;
+      done++;
+      if(onProgress) onProgress(done,list.length,failed);
+    }
+  }
+  await Promise.all(Array.from({length:6},worker));
+  return {total:list.length,failed};
+}
+function tilesForCamera(cam,W,H){
+  const z=clamp(Math.round(cam.zoom),2,MAP_TYPES[settings.mapType].maxZoom);
+  const scale=Math.pow(2,cam.zoom-z);
+  const c=project(cam.lat,cam.lon,z);
+  /* 回転を考慮して四隅の範囲を取る */
+  const hw=W/2/scale, hh=H/2/scale;
+  const diag=Math.hypot(hw,hh);
+  const x0=Math.floor((c.x-diag)/256), x1=Math.floor((c.x+diag)/256);
+  const y0=Math.floor((c.y-diag)/256), y1=Math.floor((c.y+diag)/256);
+  const max=Math.pow(2,z);
+  const out=[];
+  for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++){
+    if(y<0||y>=max) continue;
+    out.push({z,x:((x%max)+max)%max,y,rawX:x});
+  }
+  return out;
+}
+
+/* ---------- カメラ ---------- */
+function fitZoom(W,H){
+  const j=state.journey; if(!j) return settings.zoom;
+  let minX=1e18,maxX=-1e18,minY=1e18,maxY=-1e18;
+  for(const p of j.points){
+    const w=project(p.lat,p.lon,0);
+    minX=Math.min(minX,w.x);maxX=Math.max(maxX,w.x);
+    minY=Math.min(minY,w.y);maxY=Math.max(maxY,w.y);
+  }
+  const pad=0.82;
+  const zx=Math.log2(W*pad/Math.max(1,(maxX-minX)));
+  const zy=Math.log2(H*pad/Math.max(1,(maxY-minY)));
+  return clamp(Math.min(zx,zy),2,17);
+}
+function cameraFor(progress,W,H,exact){
+  const cur=journeyAt(progress);
+  if(!cur) return {lat:35.01,lon:135.77,zoom:12,heading:0,cur:null};
+  let lat=cur.lat,lon=cur.lon,zoom=settings.zoom;
+  if(settings.camera==="whole"){
+    const j=state.journey;
+    let minLat=90,maxLat=-90,minLon=180,maxLon=-180;
+    for(const p of j.points){
+      minLat=Math.min(minLat,p.lat);maxLat=Math.max(maxLat,p.lat);
+      minLon=Math.min(minLon,p.lon);maxLon=Math.max(maxLon,p.lon);
+    }
+    lat=(minLat+maxLat)/2; lon=(minLon+maxLon)/2;
+    zoom=fitZoom(W,H);
+  }else{
+    if(settings.autoZoom){
+      const kmh=(cur.speed||0)*3.6;
+      zoom=clamp(16.2-Math.log2(1+kmh/4)*1.15,11.5,16.5);
+    }
+    if(settings.camera==="lookahead"){
+      const ahead=journeyAt(clamp(progress+0.012,0,1));
+      if(ahead){ lat=lerp(cur.lat,ahead.lat,0.55); lon=lerp(cur.lon,ahead.lon,0.55); }
+    }
+  }
+  let heading=0;
+  if(settings.heading==="heading"&&settings.camera!=="whole"){
+    /* 前後少し先の向きで平滑化 */
+    const a=journeyAt(clamp(progress-0.004,0,1)), b=journeyAt(clamp(progress+0.004,0,1));
+    if(a&&b&&(a.lat!==b.lat||a.lon!==b.lon)) heading=bearing(a,b);
+  }
+  return {lat,lon,zoom,heading,cur};
+}
+
+/* ---------- 描画（プレビューと書き出しで共用） ---------- */
+function drawFrame(ctx,W,H,progress){
+  const j=state.journey;
+  const mapDef=MAP_TYPES[settings.mapType];
+  ctx.save();
+  ctx.fillStyle=settings.mapOn?mapDef.bg:"#101b26";
+  ctx.fillRect(0,0,W,H);
+  if(!j){ ctx.restore(); return; }
+  const cam=cameraFor(progress,W,H,true);
+  const cur=cam.cur;
+  const z=clamp(Math.round(cam.zoom),2,mapDef.maxZoom);
+  const scale=Math.pow(2,cam.zoom-z);
+  const center=project(cam.lat,cam.lon,z);
+  const toScreen=(lat,lon)=>{
+    const p=project(lat,lon,z);
+    let dx=(p.x-center.x)*scale, dy=(p.y-center.y)*scale;
+    if(cam.heading){
+      const c=Math.cos(-cam.heading), s=Math.sin(-cam.heading);
+      const rx=dx*c-dy*s, ry=dx*s+dy*c; dx=rx; dy=ry;
+    }
+    return {x:W/2+dx,y:H/2+dy};
+  };
+  /* 地図タイル */
+  if(settings.mapOn&&settings.mapType!=="none"){
+    ctx.save();
+    ctx.translate(W/2,H/2);
+    if(cam.heading) ctx.rotate(-cam.heading);
+    ctx.scale(scale,scale);
+    ctx.translate(-center.x,-center.y);
+    if(mapDef.invert) ctx.filter="invert(0.92) hue-rotate(180deg) saturate(0.55) brightness(0.92)";
+    for(const t of tilesForCamera(cam,W,H)){
+      const entry=getTile(settings.mapType,t.z,t.x,t.y);
+      if(entry.loaded&&entry.img){
+        ctx.drawImage(entry.img,t.rawX*256,t.y*256,256,256);
+      }
+    }
+    ctx.filter="none";
+    ctx.restore();
+    /* ダーク時は少し沈めてルートを立てる */
+    if(settings.mapType==="dark"){ ctx.fillStyle="rgba(6,12,20,0.18)"; ctx.fillRect(0,0,W,H); }
+  }else{
+    /* 地図なし: 方眼の抽象背景 */
+    ctx.save();
+    ctx.strokeStyle="rgba(120,160,190,0.13)"; ctx.lineWidth=1;
+    const step=Math.max(48,W/16);
+    const off=toScreen(cam.lat,cam.lon);
+    for(let x=off.x%step;x<W;x+=step){ ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke(); }
+    for(let y=off.y%step;y<H;y+=step){ ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke(); }
+    ctx.restore();
+  }
+  const pts=j.points;
+  const unit=clamp(Math.min(W,H)/540,0.55,2.2);
+  /* 未走行区間 */
+  if(settings.remain!=="hide"){
+    ctx.save();
+    ctx.strokeStyle=settings.remain==="dots"?"rgba(200,220,235,0.75)":"rgba(200,220,235,0.35)";
+    ctx.lineWidth=3.2*unit; ctx.lineCap="round"; ctx.lineJoin="round";
+    if(settings.remain==="dots") ctx.setLineDash([0.1,9*unit]);
+    for(const tr of j.tracks){
+      for(const seg of tr.segments){
+        ctx.beginPath();
+        seg.forEach((p,i)=>{ const s=toScreen(p.lat,p.lon); i?ctx.lineTo(s.x,s.y):ctx.moveTo(s.x,s.y); });
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  /* 走行済みルート */
+  const idx=cur.index;
+  const grad=ctx.createLinearGradient(0,H,W,0);
+  grad.addColorStop(0,"#ffb03a"); grad.addColorStop(0.55,"#ff7a45"); grad.addColorStop(1,"#ff4d6d");
+  ctx.save();
+  ctx.lineCap="round"; ctx.lineJoin="round";
+  const drawDone=(width,style)=>{
+    ctx.strokeStyle=style; ctx.lineWidth=width;
+    ctx.beginPath();
+    let started=false;
+    for(let i=0;i<=idx&&i<pts.length;i++){
+      const s=toScreen(pts[i].lat,pts[i].lon);
+      if(pts[i].segStart&&i>0){ ctx.stroke(); ctx.beginPath(); started=false; }
+      started?ctx.lineTo(s.x,s.y):ctx.moveTo(s.x,s.y); started=true;
+    }
+    const s=toScreen(cur.lat,cur.lon);
+    started?ctx.lineTo(s.x,s.y):ctx.moveTo(s.x,s.y);
+    ctx.stroke();
+  };
+  if(settings.glow) drawDone(15*unit,"rgba(255,122,69,0.28)");
+  drawDone(6*unit,grad);
+  ctx.restore();
+  /* スタート／ゴール */
+  const startS=toScreen(pts[0].lat,pts[0].lon), goalS=toScreen(pts[pts.length-1].lat,pts[pts.length-1].lon);
+  ctx.save();
+  ctx.lineWidth=3.4*unit;
+  ctx.strokeStyle="#ffb03a"; ctx.fillStyle="#0d1117";
+  ctx.beginPath(); ctx.arc(startS.x,startS.y,7*unit,0,7); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle="#57c7d4";
+  ctx.beginPath(); ctx.arc(goalS.x,goalS.y,7*unit,0,7); ctx.fill(); ctx.stroke();
+  ctx.restore();
+  /* 写真ピン */
+  if(settings.pins){
+    ctx.save();
+    for(const photo of state.photos){
+      const pos=photoPos(photo); if(!pos) continue;
+      const s=toScreen(pos.lat,pos.lon);
+      if(s.x<-20||s.y<-20||s.x>W+20||s.y>H+20) continue;
+      ctx.fillStyle="#57c7d4"; ctx.strokeStyle="#0d1117"; ctx.lineWidth=2*unit;
+      ctx.beginPath(); ctx.arc(s.x,s.y,5.2*unit,0,7); ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  /* 現在位置マーカー */
+  const ms=toScreen(cur.lat,cur.lon);
+  ctx.save();
+  ctx.fillStyle="rgba(255,122,69,0.25)";
+  ctx.beginPath(); ctx.arc(ms.x,ms.y,24*unit,0,7); ctx.fill();
+  ctx.fillStyle="#ff7a45"; ctx.strokeStyle="#fff"; ctx.lineWidth=3.4*unit;
+  ctx.beginPath(); ctx.arc(ms.x,ms.y,11*unit,0,7); ctx.fill(); ctx.stroke();
+  const headA=(cur.heading||0)-(cam.heading||0);
+  ctx.fillStyle="#fff";
+  ctx.beginPath();
+  ctx.moveTo(ms.x+Math.sin(headA)*17*unit,ms.y-Math.cos(headA)*17*unit);
+  ctx.lineTo(ms.x+Math.sin(headA+2.5)*9*unit,ms.y-Math.cos(headA+2.5)*9*unit);
+  ctx.lineTo(ms.x+Math.sin(headA-2.5)*9*unit,ms.y-Math.cos(headA-2.5)*9*unit);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+  /* 写真オーバーレイ */
+  drawPhotoOverlay(ctx,W,H,progress,unit,cur);
+  /* HUD */
+  if(settings.hud){
+    const chips=[
+      [`${(cur.dist/1000).toFixed(1)}`,"km"],
+      [fmtDur(progress*settings.duration),""],
+      [`${Math.round((cur.speed||0)*3.6)}`,"km/h"],
+    ];
+    if(cur.ele!=null) chips.push([`${Math.round(cur.ele)}`,"m"]);
+    ctx.save();
+    let x=16*unit; const y=14*unit;
+    ctx.textBaseline="middle";
+    for(const [v,u] of chips){
+      ctx.font=`700 ${17*unit}px system-ui,sans-serif`;
+      const wv=ctx.measureText(v).width;
+      ctx.font=`400 ${11*unit}px system-ui,sans-serif`;
+      const wu=u?ctx.measureText(u).width+3*unit:0;
+      const w=wv+wu+22*unit, h=34*unit;
+      if(x+w>W-10*unit) break;
+      ctx.fillStyle="rgba(8,14,20,0.72)";
+      roundRect(ctx,x,y,w,h,9*unit); ctx.fill();
+      ctx.fillStyle="#fff";
+      ctx.font=`700 ${17*unit}px system-ui,sans-serif`;
+      ctx.fillText(v,x+11*unit,y+h/2+1);
+      if(u){ ctx.font=`400 ${11*unit}px system-ui,sans-serif`; ctx.fillStyle="#cfe0ec";
+        ctx.fillText(u,x+11*unit+wv+3*unit,y+h/2+2*unit); }
+      x+=w+8*unit;
+    }
+    ctx.restore();
+  }
+  /* タイトル（左下）と冒頭カード */
+  const title=settings.title||defaultTitle();
+  const introT=settings.intro?clamp(1-(progress*settings.duration)/3.2,0,1):0;
+  ctx.save();
+  ctx.textBaseline="alphabetic";
+  if(introT>0){
+    ctx.fillStyle=`rgba(5,10,16,${0.45*introT})`;
+    ctx.fillRect(0,0,W,H);
+    ctx.globalAlpha=introT;
+    ctx.fillStyle="#fff";
+    ctx.font=`700 ${clamp(W/22,20,64)}px system-ui,sans-serif`;
+    ctx.fillText(title,28*unit,H-64*unit);
+    ctx.font=`400 ${15*unit}px system-ui,sans-serif`;
+    ctx.fillStyle="#cfe0ec";
+    ctx.fillText(subtitleText(),30*unit,H-36*unit);
+    ctx.globalAlpha=1;
+  }else if(title){
+    ctx.shadowColor="rgba(0,0,0,0.8)"; ctx.shadowBlur=10*unit;
+    ctx.fillStyle="#fff";
+    ctx.font=`700 ${21*unit}px system-ui,sans-serif`;
+    ctx.fillText(title,18*unit,H-38*unit);
+    ctx.font=`400 ${12.5*unit}px system-ui,sans-serif`;
+    ctx.fillStyle="#cfe0ec";
+    ctx.fillText(subtitleText(),19*unit,H-16*unit);
+    ctx.shadowBlur=0;
+  }
+  ctx.restore();
+  /* 出典 */
+  if(settings.mapOn&&mapDef.attr){
+    ctx.save();
+    ctx.font=`400 ${Math.max(10,10.5*unit)}px system-ui,sans-serif`;
+    ctx.textAlign="right"; ctx.textBaseline="top";
+    const tw=ctx.measureText(mapDef.attr).width;
+    ctx.fillStyle="rgba(8,14,20,0.45)";
+    ctx.fillRect(W-tw-16*unit,6*unit,tw+10*unit,17*unit);
+    ctx.fillStyle="rgba(255,255,255,0.82)";
+    ctx.fillText(mapDef.attr,W-11*unit,9*unit);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+function roundRect(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+}
+function defaultTitle(){
+  const j=state.journey;
+  if(!j||!j.tracks.length) return "";
+  return j.tracks[0].name.replace(/\.(gpx|kml|kmz)$/i,"");
+}
+function subtitleText(){
+  const j=state.journey; if(!j) return "";
+  const parts=[];
+  if(j.t0){ const d=new Date(j.t0);
+    parts.push(`${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日`); }
+  parts.push(`${(j.totalDist/1000).toFixed(1)} km`);
+  if(state.photos.length) parts.push(`写真${state.photos.length}枚`);
+  return parts.join(" ・ ");
+}
+function drawPhotoOverlay(ctx,W,H,progress,unit,cur){
+  let active=null,alpha=0;
+  for(const photo of state.photos){
+    const tr=state.photoTriggers.get(photo.id);
+    if(!tr||progress<tr.start||progress>tr.end) continue;
+    const span=Math.max(0.0001,tr.end-tr.start);
+    const fade=Math.min(0.35/settings.duration,span/3);
+    alpha=clamp(Math.min((progress-tr.start)/fade,(tr.end-progress)/fade,1),0,1);
+    active=photo; break;
+  }
+  if(!active||alpha<=0) return;
+  const img=active.bitmap||active.img;
+  if(!img) return;
+  const iw=img.width||img.naturalWidth, ih=img.height||img.naturalHeight;
+  if(!iw||!ih) return;
+  ctx.save();
+  ctx.globalAlpha=alpha;
+  let box;
+  if(settings.photoStyle==="full"){
+    box={x:0,y:0,w:W,h:H};
+  }else if(settings.photoStyle==="large"){
+    const w=W*0.52, h=w*ih/iw;
+    box={x:W-w-18*unit,y:H-Math.min(h,H*0.72)-18*unit,w,h:Math.min(h,H*0.72)};
+  }else{
+    const w=Math.min(W*0.30,340*unit), h=w*ih/iw;
+    box={x:W-w-16*unit,y:H-h-16*unit-26*unit,w,h};
+  }
+  /* 写真を枠いっぱいに（cover） */
+  ctx.save();
+  roundRect(ctx,box.x,box.y,box.w,box.h,settings.photoStyle==="full"?0:11*unit);
+  ctx.clip();
+  const s=Math.max(box.w/iw,box.h/ih);
+  ctx.drawImage(img,box.x+(box.w-iw*s)/2,box.y+(box.h-ih*s)/2,iw*s,ih*s);
+  ctx.restore();
+  if(settings.photoStyle!=="full"){
+    ctx.strokeStyle="rgba(255,255,255,0.9)"; ctx.lineWidth=2*unit;
+    roundRect(ctx,box.x,box.y,box.w,box.h,11*unit); ctx.stroke();
+  }
+  /* キャプション */
+  const pos=photoPos(active);
+  const capParts=[];
+  if(active.time) capParts.push(fmtClock(active.time+settings.tzOffsetMin*60000));
+  if(pos&&cur) capParts.push(`付近の写真（${Math.round(haversine(cur,pos))} m）`);
+  if(pos&&pos.estimated) capParts.push("位置は推定");
+  const cap=capParts.join("　");
+  if(cap){
+    ctx.font=`400 ${12*unit}px system-ui,sans-serif`;
+    const tw=ctx.measureText(cap).width;
+    const cx=settings.photoStyle==="full"?18*unit:box.x;
+    const cy=settings.photoStyle==="full"?H-30*unit:box.y+box.h+6*unit;
+    ctx.fillStyle="rgba(8,14,20,0.82)";
+    roundRect(ctx,cx,cy,Math.min(tw+18*unit,W-20*unit),22*unit,6*unit); ctx.fill();
+    ctx.fillStyle="#fff"; ctx.textBaseline="middle";
+    ctx.fillText(cap,cx+9*unit,cy+11*unit+1);
+  }
+  ctx.restore();
+}
+
+/* ---------- MP4 muxer（H.264 / avcC） ---------- */
+function muxMP4(samples,W,H,fps,avcC){
+  /* samples: [{data:Uint8Array(AVCC形式), key:boolean}] */
+  const enc=new TextEncoder();
+  const box=(type,...parts)=>{
+    let size=8; for(const p of parts) size+=p.byteLength;
+    const out=new Uint8Array(size), dv=new DataView(out.buffer);
+    dv.setUint32(0,size); out.set(enc.encode(type),4);
+    let o=8; for(const p of parts){ out.set(p,o); o+=p.byteLength; }
+    return out;
+  };
+  const u32s=(...vals)=>{ const b=new Uint8Array(vals.length*4),dv=new DataView(b.buffer);
+    vals.forEach((v,i)=>dv.setUint32(i*4,v>>>0)); return b; };
+  const u16s=(...vals)=>{ const b=new Uint8Array(vals.length*2),dv=new DataView(b.buffer);
+    vals.forEach((v,i)=>dv.setUint16(i*2,v)); return b; };
+  const zeros=(n)=>new Uint8Array(n);
+  const timescale=90000, delta=Math.round(timescale/fps);
+  const duration=samples.length*delta;
+  const ftyp=box("ftyp",enc.encode("isom"),u32s(0x200),enc.encode("isomiso2avc1mp41"));
+  const buildMoov=(mdatDataOffset)=>{
+    const mvhd=box("mvhd",u32s(0,0,0,timescale,duration),u32s(0x00010000),
+      u16s(0x0100,0),u32s(0,0),
+      u32s(0x00010000,0,0,0,0x00010000,0,0,0,0x40000000),
+      zeros(24),u32s(2));
+    const tkhd=box("tkhd",u32s(0x00000007,0,0,1,0,duration),u32s(0,0),
+      u16s(0,0,0,0),
+      u32s(0x00010000,0,0,0,0x00010000,0,0,0,0x40000000),
+      u32s(W<<16,H<<16));
+    const mdhd=box("mdhd",u32s(0,0,0,timescale,duration),u16s(0x55c4,0));
+    const hdlr=box("hdlr",u32s(0),enc.encode("vide"),u32s(0,0,0),enc.encode("VideoHandler\0"));
+    const vmhd=box("vmhd",u32s(1),u16s(0,0,0,0));
+    const url=box("url ",u32s(1));
+    const dref=box("dref",u32s(0,1),url);
+    const dinf=box("dinf",dref);
+    const avcCBox=box("avcC",avcC);
+    const avc1=box("avc1",zeros(6),u16s(1),u16s(0,0),u32s(0,0,0),u16s(W,H),
+      u32s(0x00480000,0x00480000),u32s(0),u16s(1),zeros(32),u16s(0x0018),u16s(0xffff),avcCBox);
+    const stsd=box("stsd",u32s(0,1),avc1);
+    const stts=box("stts",u32s(0,1,samples.length,delta));
+    const keyIdx=samples.map((s,i)=>s.key?i+1:0).filter(Boolean);
+    const stss=box("stss",u32s(0,keyIdx.length,...keyIdx));
+    const stsc=box("stsc",u32s(0,1,1,samples.length,1));
+    const stsz=box("stsz",u32s(0,0,samples.length,...samples.map(s=>s.data.byteLength)));
+    const stco=box("stco",u32s(0,1,mdatDataOffset));
+    const stbl=box("stbl",stsd,stts,stss,stsc,stsz,stco);
+    const minf=box("minf",vmhd,dinf,stbl);
+    const mdia=box("mdia",mdhd,hdlr,minf);
+    const trak=box("trak",tkhd,mdia);
+    return box("moov",mvhd,trak);
+  };
+  /* moovサイズはオフセット値に依らないので一度測る */
+  const moovSize=buildMoov(0).byteLength;
+  const mdatHeader=8;
+  const moov=buildMoov(ftyp.byteLength+moovSize+mdatHeader);
+  let mdatSize=mdatHeader;
+  for(const s of samples) mdatSize+=s.data.byteLength;
+  const out=new Uint8Array(ftyp.byteLength+moov.byteLength+mdatSize);
+  const dv=new DataView(out.buffer);
+  let o=0;
+  out.set(ftyp,o); o+=ftyp.byteLength;
+  out.set(moov,o); o+=moov.byteLength;
+  dv.setUint32(o,mdatSize); out.set(enc.encode("mdat"),o+4); o+=8;
+  for(const s of samples){ out.set(s.data,o); o+=s.data.byteLength; }
+  return out;
+}
+function codecStringFor(W,H,fps){
+  const px=W*H;
+  let level="28"; /* 4.0 */
+  if(px>1920*1080||fps>30) level="2a"; /* 4.2 */
+  if(px>2560*1440) level="32"; /* 5.0 */
+  if(px>3840*2160) level="34"; /* 5.2 */
+  return `avc1.6400${level}`;
+}
+async function mp4Support(W,H,fps){
+  if(typeof VideoEncoder==="undefined") return {ok:false,reason:"このブラウザはWebCodecs（VideoEncoder）に対応していません"};
+  const codec=codecStringFor(W,H,fps);
+  try{
+    const s=await VideoEncoder.isConfigSupported({codec,width:W,height:H,bitrate:8e6,framerate:fps});
+    return s.supported?{ok:true,codec}:{ok:false,reason:`H.264 ${W}×${H}@${fps} のエンコードに対応していません`};
+  }catch(e){ return {ok:false,reason:String(e&&e.message||e)}; }
+}
+function webmSupport(){
+  if(typeof MediaRecorder==="undefined") return {ok:false,reason:"このブラウザはMediaRecorderに対応していません"};
+  for(const t of ["video/webm;codecs=vp9","video/webm;codecs=vp8","video/webm"]){
+    if(MediaRecorder.isTypeSupported(t)) return {ok:true,mime:t};
+  }
+  return {ok:false,reason:"WebMの録画に対応していません"};
+}
+async function exportMP4(onProgress){
+  const W=settings.outW,H=settings.outH,fps=settings.fps;
+  const sup=await mp4Support(W,H,fps);
+  if(!sup.ok) throw new Error(sup.reason);
+  const bitrate=settings.bitrateAuto?Math.round(W*H*fps*0.12):settings.bitrateMbps*1e6;
+  const canvas=document.createElement("canvas"); canvas.width=W; canvas.height=H;
+  const ctx=canvas.getContext("2d");
+  const samples=[]; let avcC=null, encodeError=null;
+  const encoder=new VideoEncoder({
+    output:(chunk,meta)=>{
+      if(meta&&meta.decoderConfig&&meta.decoderConfig.description&&!avcC){
+        avcC=new Uint8Array(meta.decoderConfig.description);
+      }
+      const data=new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      samples.push({data,key:chunk.type==="key"});
+    },
+    error:(e)=>{ encodeError=e; },
+  });
+  encoder.configure({codec:sup.codec,width:W,height:H,bitrate,framerate:fps,
+    avc:{format:"avc"},latencyMode:"quality"});
+  const total=Math.max(1,Math.round(settings.duration*fps));
+  for(let i=0;i<total;i++){
+    if(state.exportCancel) { try{encoder.close();}catch(e){} throw new Error("中止しました"); }
+    if(encodeError) throw encodeError;
+    drawFrame(ctx,W,H,total===1?0:i/(total-1));
+    const frame=new VideoFrame(canvas,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});
+    encoder.encode(frame,{keyFrame:i%(fps*2)===0});
+    frame.close();
+    if(encoder.encodeQueueSize>8) await new Promise(r=>setTimeout(r,10));
+    if(i%5===0){ onProgress(i,total); await new Promise(r=>setTimeout(r,0)); }
+  }
+  await encoder.flush();
+  encoder.close();
+  if(encodeError) throw encodeError;
+  if(!avcC) throw new Error("エンコーダからコーデック情報（avcC）が得られませんでした");
+  if(samples.length!==total) throw new Error(`フレーム数が合いません（${samples.length}/${total}）`);
+  onProgress(total,total);
+  const bytes=muxMP4(samples,W,H,fps,avcC);
+  return new Blob([bytes],{type:"video/mp4"});
+}
+async function exportWebM(onProgress){
+  const sup=webmSupport();
+  if(!sup.ok) throw new Error(sup.reason);
+  const W=settings.outW,H=settings.outH,fps=settings.fps;
+  const bitrate=settings.bitrateAuto?Math.round(W*H*fps*0.12):settings.bitrateMbps*1e6;
+  const canvas=document.createElement("canvas"); canvas.width=W; canvas.height=H;
+  const ctx=canvas.getContext("2d");
+  const stream=canvas.captureStream(fps);
+  const rec=new MediaRecorder(stream,{mimeType:sup.mime,videoBitsPerSecond:bitrate});
+  const chunks=[];
+  rec.ondataavailable=(e)=>{ if(e.data.size) chunks.push(e.data); };
+  const stopped=new Promise(res=>rec.onstop=res);
+  rec.start(250);
+  const total=Math.max(1,Math.round(settings.duration*fps));
+  const t0=performance.now();
+  for(let i=0;i<total;i++){
+    if(state.exportCancel){ rec.stop(); await stopped; throw new Error("中止しました"); }
+    drawFrame(ctx,W,H,total===1?0:i/(total-1));
+    if(i%5===0) onProgress(i,total);
+    const target=t0+(i+1)*1000/fps;
+    const wait=target-performance.now();
+    if(wait>0) await new Promise(r=>setTimeout(r,wait));
+  }
+  onProgress(total,total);
+  rec.stop();
+  await stopped;
+  return new Blob(chunks,{type:"video/webm"});
+}
+
+/* ---------- ファイル読み込み ---------- */
+let photoSeq=0;
+async function addFiles(files){
+  const errs=[];
+  for(const file of files){
+    const name=file.name;
+    try{
+      if(/\.(gpx|kml)$/i.test(name)){
+        const text=await file.text();
+        const tr=/\.gpx$/i.test(name)?parseGPX(text,name):parseKML(text,name);
+        state.tracks.push(tr);
+      }else if(/\.kmz$/i.test(name)){
+        state.tracks.push(await parseKMZ(await file.arrayBuffer(),name));
+      }else if(file.type.startsWith("image/")||/\.(jpe?g|png|webp|heic|heif)$/i.test(name)){
+        await addPhoto(file);
+      }else{
+        errs.push(`${name}: 対応していない形式です（GPX/KML/KMZ/画像）`);
+      }
+    }catch(e){
+      errs.push(`${name}: ${e.message||e}`);
+    }
+  }
+  state.errors=errs;
+  afterDataChange();
+  if(errs.length) toast(errs[0]);
+}
+async function addPhoto(file){
+  const buf=await file.arrayBuffer();
+  const exif=/\.jpe?g$/i.test(file.name)||file.type==="image/jpeg"?parseEXIF(buf):null;
+  let bitmap=null;
+  try{ bitmap=await createImageBitmap(file); }catch(e){ bitmap=null; }
+  if(!bitmap){
+    throw new Error("画像を表示できませんでした（HEIC等はブラウザ対応時のみ）");
+  }
+  state.photos.push({
+    id:++photoSeq,name:file.name,bitmap,
+    lat:exif?exif.lat:null,lon:exif?exif.lon:null,ele:exif?exif.ele:null,
+    time:exif?exif.time:null,manualLat:null,manualLon:null,
+    thumbURL:URL.createObjectURL(file),
+  });
+}
+function afterDataChange(){
+  buildJourney();
+  renderTrackList(); renderPhotos(); renderErrors();
+  $("#empty").style.display=state.journey?"none":"flex";
+  $("#playBtn").disabled=!state.journey;
+  $("#exportBtn").disabled=!state.journey||state.exporting;
+  updateExportNote();
+  drawPreview(); drawGraph(); updateTimeLabel();
+  const j=state.journey;
+  $("#projName").textContent=j
+    ? `${defaultTitle()} ・ ${(j.totalDist/1000).toFixed(1)} km ・ 写真${state.photos.length}枚`
+    : "GPX/KMLと写真からトラッキング動画";
+}
+function renderErrors(){
+  $("#fileErrors").innerHTML=state.errors.map(e=>`<p class="errline">${escapeHTML(e)}</p>`).join("");
+}
+function escapeHTML(s){ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function renderTrackList(){
+  const el=$("#trackList");
+  if(!state.tracks.length){
+    el.innerHTML=`<p class="muted">まだありません。GPX/KML/KMZを追加してください。</p>`;
+    return;
+  }
+  el.innerHTML=state.tracks.map(tr=>`
+    <div class="card track">
+      <span class="swatch" style="background:${tr.color}"></span>
+      <span><b>${escapeHTML(tr.name)}</b>
+      <small>${(tr.dist/1000).toFixed(1)} km ・ ${tr.t0&&tr.t1?fmtDur((tr.t1-tr.t0)/1000):"時刻なし"} ・ ${tr.points.length.toLocaleString()}点</small></span>
+      <button class="toggle ${tr.enabled?"":"off"}" data-track-toggle="${tr.id}" aria-label="このトラックを使う"></button>
+      <button class="iconbtn" data-track-del="${tr.id}" aria-label="削除">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m3 0-1 13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1L6 7"/></svg>
+      </button>
+    </div>`).join("");
+  el.querySelectorAll("[data-track-toggle]").forEach(b=>b.onclick=()=>{
+    const tr=state.tracks.find(t=>t.id==b.dataset.trackToggle);
+    tr.enabled=!tr.enabled; afterDataChange();
+  });
+  el.querySelectorAll("[data-track-del]").forEach(b=>b.onclick=()=>{
+    state.tracks=state.tracks.filter(t=>t.id!=b.dataset.trackDel); afterDataChange();
+  });
+}
+function renderPhotos(){
+  const grid=$("#photoGrid");
+  $("#photoCount").textContent=state.photos.length?`${state.photos.length}枚`:"";
+  grid.innerHTML=state.photos.map(p=>{
+    const pos=photoPos(p);
+    const label=p.time?fmtClock(p.time):(pos?"位置あり":"位置なし");
+    return `<button class="thumb ${pos?"":"warn"} ${state.selectedPhoto===p.id?"sel":""}" data-photo="${p.id}" title="${escapeHTML(p.name)}">
+      <img src="${p.thumbURL}" alt=""><i>${label}</i></button>`;
+  }).join("");
+  grid.querySelectorAll("[data-photo]").forEach(b=>b.onclick=()=>{
+    state.selectedPhoto=Number(b.dataset.photo); renderPhotos(); renderPhotoDetail();
+  });
+  const noPos=state.photos.filter(p=>!photoPos(p)).length;
+  const timeOnly=state.photos.filter(p=>p.lat==null&&p.time).length;
+  $("#photoWarn").innerHTML=(noPos||timeOnly)
+    ? `<p class="warnline">${noPos?`位置なし ${noPos}枚（押して現在位置に置けます）`:""}${noPos&&timeOnly?"<br>":""}${timeOnly?`時刻のみ ${timeOnly}枚（位置は推定）`:""}</p>`
+    : "";
+  /* タイムラインの写真マーカー */
+  $("#photoMarks").innerHTML=[...state.photoTriggers.values()]
+    .map(tr=>`<i style="left:${(tr.start*100).toFixed(2)}%"></i>`).join("");
+  renderPhotoDetail();
+}
+function renderPhotoDetail(){
+  const el=$("#photoDetail");
+  const p=state.photos.find(x=>x.id===state.selectedPhoto);
+  if(!p){ el.innerHTML=""; return; }
+  const pos=photoPos(p);
+  el.innerHTML=`<div class="card" style="margin-top:10px">
+    <b style="font-size:13px;word-break:break-all">${escapeHTML(p.name)}</b>
+    <p class="muted">${p.time?`撮影 ${new Date(p.time).toLocaleString("ja-JP")}`:"撮影時刻なし"}<br>
+    ${pos?`位置 ${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)}${pos.estimated?"（推定）":""}`:"位置なし"}</p>
+    <div style="display:flex;gap:8px;margin-top:9px;flex-wrap:wrap">
+      <button class="btn" id="photoPlaceBtn">現在位置に置く</button>
+      <button class="btn" id="photoDelBtn">削除</button>
+    </div></div>`;
+  $("#photoPlaceBtn").onclick=()=>{
+    const cur=journeyAt(state.progress);
+    if(!cur){ toast("先にトラックを追加してください"); return; }
+    p.manualLat=cur.lat; p.manualLon=cur.lon;
+    if(p.lat==null&&!p.time&&cur.time) p.time=cur.time;
+    afterDataChange(); toast("写真を現在位置に置きました");
+  };
+  $("#photoDelBtn").onclick=()=>{
+    state.photos=state.photos.filter(x=>x.id!==p.id);
+    state.selectedPhoto=null; afterDataChange();
+  };
+}
+
+/* ---------- サンプルデータ ---------- */
+function loadSample(){
+  /* 鴨川沿いを北上するサンプル（実在の記録ではない） */
+  const base=[
+    [34.9690,135.7590],[34.9740,135.7630],[34.9810,135.7660],[34.9880,135.7690],
+    [34.9950,135.7700],[35.0020,135.7720],[35.0090,135.7740],[35.0160,135.7760],
+    [35.0230,135.7750],[35.0300,135.7720],[35.0370,135.7700],[35.0440,135.7680],
+  ];
+  const pts=[]; const t0=new Date(); t0.setHours(14,0,0,0);
+  let t=t0.getTime();
+  for(let i=0;i<base.length-1;i++){
+    for(let k=0;k<24;k++){
+      const f=k/24;
+      const lat=lerp(base[i][0],base[i+1][0],f)+Math.sin((i*24+k)/7)*0.00035;
+      const lon=lerp(base[i][1],base[i+1][1],f)+Math.cos((i*24+k)/9)*0.00045;
+      pts.push({lat,lon,ele:42+i*3+Math.sin(k/4)*2,time:t});
+      t+= (i===5&&k>10&&k<18)?45000:9000; /* 途中で休憩（停滞） */
+    }
+  }
+  pts.push({lat:base.at(-1)[0],lon:base.at(-1)[1],ele:78,time:t});
+  const tr=makeTrack("sample-kamogawa.gpx",[pts]);
+  state.tracks=[tr];
+  state.photos=[];
+  const scenes=[
+    ["#8fd0e8","#33573f","出発"], ["#f2c98f","#8a5a3b","橋"], ["#a8d0a0","#3f6b4a","河原"],
+    ["#f2b8c6","#7a4a63","休憩"], ["#9fc3e8","#3b5a7a","デルタ"], ["#d9d3a8","#6b6335","ゴール"],
+  ];
+  scenes.forEach(([c1,c2,label],i)=>{
+    const idx=Math.floor((i+0.5)/scenes.length*(pts.length-1));
+    const cv=document.createElement("canvas"); cv.width=640; cv.height=480;
+    const g=cv.getContext("2d");
+    const grad=g.createLinearGradient(0,0,0,480);
+    grad.addColorStop(0,c1); grad.addColorStop(1,"#f6e3c2");
+    g.fillStyle=grad; g.fillRect(0,0,640,480);
+    g.fillStyle="#fff3c4"; g.beginPath(); g.arc(520,90,42,0,7); g.fill();
+    g.fillStyle=c2;
+    g.beginPath(); g.moveTo(0,340); g.lineTo(170,160); g.lineTo(300,290); g.lineTo(430,140);
+    g.lineTo(640,350); g.lineTo(640,480); g.lineTo(0,480); g.closePath(); g.fill();
+    g.fillStyle="rgba(255,255,255,0.92)"; g.font="700 44px system-ui,sans-serif";
+    g.fillText(label,28,440);
+    state.photos.push({id:++photoSeq,name:`sample-${i+1}.jpg`,bitmap:cv,
+      lat:pts[idx].lat+0.0006,lon:pts[idx].lon+0.0008,ele:null,time:pts[idx].time,
+      manualLat:null,manualLon:null,thumbURL:cv.toDataURL()});
+  });
+  if(!settings.title){ settings.title="京都・鴨川ライド（サンプル）"; $("#titleIn").value=settings.title; }
+  state.progress=0; $("#scrub").value=0;
+  afterDataChange();
+  toast("サンプルを読み込みました。再生ボタンで確認できます");
+}
+
+/* ---------- プレビュー ---------- */
+function aspectWH(){
+  const [a,b]=settings.aspect.split(":").map(Number);
+  return a/b;
+}
+function fitPreview(){
+  const stage=$("#stage"), frame=$("#frame"), canvas=$("#preview");
+  const ratio=aspectWH();
+  const availW=stage.clientWidth||600;
+  const centerH=$("#center").clientHeight||600;
+  const availH=Math.max(220,centerH-120);
+  let w=availW, h=w/ratio;
+  if(h>availH){ h=availH; w=h*ratio; }
+  frame.style.width=`${Math.floor(w)}px`;
+  frame.style.height=`${Math.floor(h)}px`;
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr);
+  drawPreview(); drawGraph();
+}
+function drawPreview(){
+  const canvas=$("#preview");
+  drawFrame(canvas.getContext("2d"),canvas.width,canvas.height,state.progress);
+}
+function drawGraph(){
+  const cv=$("#graph");
+  const w=cv.clientWidth||600;
+  if(cv.width!==w) cv.width=w;
+  const ctx=cv.getContext("2d"), H=cv.height;
+  ctx.clearRect(0,0,w,H);
+  if(settings.graph==="none"||!state.journey) return;
+  const pts=state.journey.points;
+  const vals=pts.map(p=>settings.graph==="elev"?(p.ele??null):(p.speed||0)*3.6);
+  const nums=vals.filter(v=>v!=null);
+  if(!nums.length) return;
+  const min=Math.min(...nums), max=Math.max(...nums), span=Math.max(1e-6,max-min);
+  ctx.beginPath();
+  pts.forEach((p,i)=>{
+    const x=progOf(p)*w;
+    const v=vals[i]==null?min:vals[i];
+    const y=H-3-((v-min)/span)*(H-8);
+    i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+  });
+  ctx.strokeStyle="#57c7d4"; ctx.lineWidth=1.6; ctx.stroke();
+  ctx.lineTo(w,H); ctx.lineTo(0,H); ctx.closePath();
+  ctx.fillStyle="rgba(87,199,212,0.25)"; ctx.fill();
+  ctx.fillStyle="#ff7a45";
+  ctx.fillRect(state.progress*w-1,0,2,H);
+}
+function updateTimeLabel(){
+  $("#timeLabel").textContent=
+    `${fmtDur(state.progress*settings.duration)} / ${fmtDur(settings.duration)}`;
+}
+function setPlaying(on){
+  state.playing=on&&!!state.journey;
+  $("#playIcon").innerHTML=state.playing
+    ? `<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>`
+    : `<path d="M7 4v16l13-8z"/>`;
+  if(state.playing){
+    if(state.progress>=1) state.progress=0;
+    state.lastTick=performance.now();
+    requestAnimationFrame(tick);
+  }
+}
+function tick(now){
+  if(!state.playing) return;
+  const dt=(now-state.lastTick)/1000;
+  state.lastTick=now;
+  state.progress+=dt/settings.duration;
+  if(state.progress>=1){ state.progress=1; setPlaying(false); }
+  $("#scrub").value=Math.round(state.progress*1000);
+  drawPreview(); drawGraph(); updateTimeLabel();
+  if(state.playing) requestAnimationFrame(tick);
+}
+
+/* ---------- 設定UI ---------- */
+function segWire(id,attr,fn){
+  const el=$(id);
+  el.querySelectorAll("button").forEach(b=>b.onclick=()=>{
+    if(b.disabled) return;
+    el.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));
+    fn(b.dataset[attr]);
+  });
+}
+function segSet(id,attr,val){
+  $(id).querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset[attr]===String(val)));
+}
+function toggleWire(id,get,set){
+  const el=$(id);
+  const sync=()=>el.classList.toggle("off",!get());
+  el.onclick=()=>{ set(!get()); sync(); };
+  sync();
+  return sync;
+}
+function numWire(id,get,set){
+  const el=$(id);
+  el.value=get();
+  el.addEventListener("change",()=>{
+    let v=parseFloat(el.value);
+    if(!isFinite(v)){ el.value=get(); return; }
+    v=clamp(v,parseFloat(el.min||"-1e9"),parseFloat(el.max||"1e9"));
+    el.value=v; set(v);
+  });
+  el.addEventListener("focus",()=>el.select());
+}
+function refresh(rebuild){
+  if(rebuild) buildJourney();
+  else computePhotoTriggers();
+  renderPhotos();
+  drawPreview(); drawGraph(); updateTimeLabel(); updateExportNote();
+  saveSettings();
+}
+function saveSettings(){
+  try{ localStorage.setItem("tabiato-settings",JSON.stringify(settings)); }catch(e){}
+}
+function loadSettings(){
+  try{
+    const s=JSON.parse(localStorage.getItem("tabiato-settings")||"null");
+    if(s) Object.assign(settings,s);
+  }catch(e){}
+}
+function updateMapNote(){
+  const def=MAP_TYPES[settings.mapType];
+  $("#mapNote").textContent=!settings.mapOn
+    ? "地図は表示されません（抽象背景にルートだけ描きます）。"
+    : settings.mapType==="none"
+      ? "地図タイルを使わず、抽象背景にルートだけ描きます。"
+      : `${def.label}。日本国内のみ表示されます。出典は動画内にも入ります。`;
+}
+async function updateFormatNote(){
+  const mp4=await mp4Support(settings.outW,settings.outH,settings.fps);
+  const webm=webmSupport();
+  const seg=$("#formatSeg");
+  seg.querySelector('[data-format="mp4"]').disabled=!mp4.ok;
+  seg.querySelector('[data-format="webm"]').disabled=!webm.ok;
+  if(settings.format==="mp4"&&!mp4.ok&&webm.ok){ settings.format="webm"; segSet("#formatSeg","format","webm"); }
+  if(settings.format==="webm"&&!webm.ok&&mp4.ok){ settings.format="mp4"; segSet("#formatSeg","format","mp4"); }
+  $("#formatNote").textContent=
+    (mp4.ok?"MP4はフレーム単位で描画してエンコードします（実時間より速く書き出せます）。"
+           :`MP4は使えません：${mp4.reason}。`)+
+    (webm.ok?" WebMは再生しながら録画するため、動画の長さだけ時間がかかります。"
+            :` WebMも使えません：${webm.reason}。`);
+  $("#exportBtn").disabled=!state.journey||state.exporting||(!mp4.ok&&!webm.ok);
+}
+function updateExportNote(){
+  const bitrate=settings.bitrateAuto
+    ? Math.round(settings.outW*settings.outH*settings.fps*0.12)
+    : settings.bitrateMbps*1e6;
+  const mb=bitrate*settings.duration/8/1e6;
+  $("#exportNote").textContent=
+    `${settings.outW}×${settings.outH} ・ ${settings.fps}fps ・ ${settings.duration}秒 ・ `+
+    `${settings.format.toUpperCase()} ・ 推定 約${mb<10?mb.toFixed(1):Math.round(mb)} MB`;
+  updateFormatNote();
+}
+function syncResolutionFromAspect(){
+  const ratio=aspectWH();
+  const longEdge=Math.max(settings.outW,settings.outH);
+  if(ratio>=1){ settings.outW=longEdge; settings.outH=Math.round(longEdge/ratio/2)*2; }
+  else{ settings.outH=longEdge; settings.outW=Math.round(longEdge*ratio/2)*2; }
+  $("#outW").value=settings.outW; $("#outH").value=settings.outH;
+}
+function wireUI(){
+  segWire("#aspectSeg","aspect",v=>{
+    settings.aspect=v; syncResolutionFromAspect(); fitPreview(); refresh(false);
+  });
+  segWire("#mapTypeSeg","map",v=>{ settings.mapType=v; updateMapNote(); refresh(false); });
+  segWire("#cameraSeg","camera",v=>{ settings.camera=v; refresh(false); });
+  segWire("#headingSeg","heading",v=>{ settings.heading=v; refresh(false); });
+  segWire("#paceSeg","pace",v=>{ settings.pace=v; refresh(false); });
+  segWire("#dwellSeg","dwell",v=>{ settings.dwell=v; refresh(true); });
+  segWire("#remainSeg","remain",v=>{ settings.remain=v; refresh(false); });
+  segWire("#photoCondSeg","cond",v=>{ settings.photoCond=v; refresh(false); });
+  segWire("#photoStyleSeg","style",v=>{ settings.photoStyle=v; refresh(false); });
+  segWire("#graphSeg","graph",v=>{ settings.graph=v; drawGraph(); saveSettings(); });
+  segWire("#fpsSeg","fps",v=>{ settings.fps=Number(v); refresh(false); });
+  segWire("#formatSeg","format",v=>{ settings.format=v; refresh(false); });
+  segWire("#bitrateSeg","br",v=>{ settings.bitrateAuto=v==="auto"; refresh(false); });
+  segWire("#resSeg","res",v=>{
+    const [w,h]=v.split("x").map(Number);
+    const ratio=aspectWH(), longEdge=Math.max(w,h);
+    if(ratio>=1){ settings.outW=longEdge; settings.outH=Math.round(longEdge/ratio/2)*2; }
+    else{ settings.outH=longEdge; settings.outW=Math.round(longEdge*ratio/2)*2; }
+    $("#outW").value=settings.outW; $("#outH").value=settings.outH;
+    refresh(false);
+  });
+  toggleWire("#mapOn",()=>settings.mapOn,v=>{ settings.mapOn=v; updateMapNote(); refresh(false); });
+  toggleWire("#autoZoom",()=>settings.autoZoom,v=>{ settings.autoZoom=v; refresh(false); });
+  toggleWire("#glowOn",()=>settings.glow,v=>{ settings.glow=v; refresh(false); });
+  toggleWire("#hudOn",()=>settings.hud,v=>{ settings.hud=v; refresh(false); });
+  toggleWire("#pinsOn",()=>settings.pins,v=>{ settings.pins=v; refresh(false); });
+  toggleWire("#introOn",()=>settings.intro,v=>{ settings.intro=v; refresh(false); });
+  numWire("#durationIn",()=>settings.duration,v=>{ settings.duration=v; refresh(false); });
+  numWire("#radiusIn",()=>settings.radius,v=>{ settings.radius=v; refresh(false); });
+  numWire("#photoSecIn",()=>settings.photoSec,v=>{ settings.photoSec=v; refresh(false); });
+  numWire("#tzOffsetIn",()=>settings.tzOffsetMin,v=>{ settings.tzOffsetMin=v; refresh(true); });
+  numWire("#bitrateIn",()=>settings.bitrateMbps,v=>{ settings.bitrateMbps=v; refresh(false); });
+  numWire("#outW",()=>settings.outW,v=>{ settings.outW=Math.round(v/2)*2; refresh(false); });
+  numWire("#outH",()=>settings.outH,v=>{ settings.outH=Math.round(v/2)*2; refresh(false); });
+  $("#zoomRange").value=settings.zoom;
+  $("#zoomRange").addEventListener("input",e=>{ settings.zoom=parseFloat(e.target.value); drawPreview(); saveSettings(); });
+  $("#titleIn").value=settings.title;
+  $("#titleIn").addEventListener("input",e=>{ settings.title=e.target.value; drawPreview(); saveSettings(); });
+  $("#playBtn").onclick=()=>setPlaying(!state.playing);
+  $("#scrub").addEventListener("input",e=>{
+    state.progress=e.target.value/1000;
+    drawPreview(); drawGraph(); updateTimeLabel();
+  });
+  $("#addTrackBtn").onclick=()=>$("#trackInput").click();
+  $("#addPhotoBtn").onclick=()=>$("#photoInput").click();
+  $("#trackInput").onchange=(e)=>{ addFiles([...e.target.files]); e.target.value=""; };
+  $("#photoInput").onchange=(e)=>{ addFiles([...e.target.files]); e.target.value=""; };
+  $("#sampleBtn").onclick=loadSample;
+  $("#emptySample").onclick=loadSample;
+  const drop=$("#drop");
+  for(const ev of ["dragenter","dragover"]){
+    document.addEventListener(ev,e=>{ e.preventDefault(); drop.classList.add("over"); });
+  }
+  for(const ev of ["dragleave","drop"]){
+    document.addEventListener(ev,e=>{ e.preventDefault(); drop.classList.remove("over"); });
+  }
+  document.addEventListener("drop",e=>{
+    if(e.dataTransfer&&e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]);
+  });
+  $("#gotoExport").onclick=()=>{
+    if(window.matchMedia("(max-width:900px) and (orientation:portrait)").matches){
+      setMobileTab("settings");
+    }
+    $("#secExport").scrollIntoView({behavior:"smooth",block:"start"});
+  };
+  document.querySelectorAll("#tabbar button").forEach(b=>{
+    b.onclick=()=>{
+      if(b.dataset.mtab==="export"){ setMobileTab("settings");
+        setTimeout(()=>$("#secExport").scrollIntoView({behavior:"smooth"}),50); }
+      else setMobileTab(b.dataset.mtab);
+    };
+  });
+  $("#exportBtn").onclick=runExport;
+  $("#exportCancel").onclick=()=>{ state.exportCancel=true; };
+  window.addEventListener("resize",fitPreview);
+}
+function setMobileTab(tab){
+  document.body.dataset.mtab=tab;
+  document.querySelectorAll("#tabbar button").forEach(b=>
+    b.classList.toggle("on",b.dataset.mtab===tab||(tab==="settings"&&b.dataset.mtab==="settings")));
+  fitPreview();
+}
+function applySettingsToUI(){
+  segSet("#aspectSeg","aspect",settings.aspect);
+  segSet("#mapTypeSeg","map",settings.mapType);
+  segSet("#cameraSeg","camera",settings.camera);
+  segSet("#headingSeg","heading",settings.heading);
+  segSet("#paceSeg","pace",settings.pace);
+  segSet("#dwellSeg","dwell",settings.dwell);
+  segSet("#remainSeg","remain",settings.remain);
+  segSet("#photoCondSeg","cond",settings.photoCond);
+  segSet("#photoStyleSeg","style",settings.photoStyle);
+  segSet("#graphSeg","graph",settings.graph);
+  segSet("#fpsSeg","fps",settings.fps);
+  segSet("#formatSeg","format",settings.format);
+  segSet("#bitrateSeg","br",settings.bitrateAuto?"auto":"manual");
+  $("#outW").value=settings.outW; $("#outH").value=settings.outH;
+  updateMapNote();
+}
+
+/* ---------- 書き出し ---------- */
+let resultURL=null;
+async function runExport(){
+  if(state.exporting||!state.journey) return;
+  state.exporting=true; state.exportCancel=false;
+  setPlaying(false);
+  const btn=$("#exportBtn"), cancel=$("#exportCancel"),
+        bar=$("#exportProgress"), fill=bar.querySelector("i"), status=$("#exportStatus");
+  btn.disabled=true; cancel.style.display="block"; bar.style.display="block";
+  fill.style.width="0%";
+  $("#exportResult").style.display="none";
+  try{
+    status.textContent="地図タイルを読み込んでいます…";
+    const pre=await prefetchTiles((done,total,failed)=>{
+      fill.style.width=`${Math.round(done/Math.max(1,total)*20)}%`;
+      status.textContent=`地図タイル ${done}/${total}${failed?`（${failed}枚読めませんでした）`:""}`;
+    });
+    if(state.exportCancel) throw new Error("中止しました");
+    if(pre.failed) toast(`地図タイル${pre.failed}枚が読めませんでした。その部分は背景色になります`);
+    const onProgress=(i,total)=>{
+      fill.style.width=`${20+Math.round(i/total*80)}%`;
+      status.textContent=`書き出し中 ${i}/${total} フレーム`;
+    };
+    const blob=settings.format==="mp4"?await exportMP4(onProgress):await exportWebM(onProgress);
+    if(resultURL) URL.revokeObjectURL(resultURL);
+    resultURL=URL.createObjectURL(blob);
+    const ext=settings.format==="mp4"?"mp4":"webm";
+    const name=($("#fileNameIn").value.trim()||"tabiato-movie").replace(/\.(mp4|webm)$/i,"")+`.${ext}`;
+    const video=$("#resultVideo"); video.src=resultURL;
+    const dl=$("#resultDownload"); dl.href=resultURL; dl.download=name;
+    const shareBtn=$("#resultShare");
+    const file=new File([blob],name,{type:blob.type});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      shareBtn.style.display="inline-flex";
+      shareBtn.onclick=async()=>{ try{ await navigator.share({files:[file],title:name}); }catch(e){} };
+    }else shareBtn.style.display="none";
+    $("#resultNote").textContent=
+      `${name} ・ ${(blob.size/1e6).toFixed(1)} MB ・ ${settings.outW}×${settings.outH} ・ ${settings.duration}秒。`+
+      `「保存する」でダウンロードを試みます。保存できない環境では上のプレビューを長押し／右クリックで保存してください。`;
+    $("#exportResult").style.display="block";
+    status.textContent="書き出しが終わりました";
+    fill.style.width="100%";
+  }catch(e){
+    status.textContent=e.message==="中止しました"?"中止しました":`書き出しに失敗しました：${e.message||e}`;
+    if(e.message!=="中止しました") toast(status.textContent);
+  }finally{
+    state.exporting=false;
+    cancel.style.display="none";
+    btn.disabled=!state.journey;
+  }
+}
+
+/* ---------- 初期化 ---------- */
+loadSettings();
+wireUI();
+applySettingsToUI();
+fitPreview();
+afterDataChange();
+updateExportNote();
+/* テスト用フック */
+window.__tabiato={state,settings,parseGPX,parseKML,parseKMZ,parseEXIF,muxMP4,
+  buildJourney,journeyAt,loadSample,addFiles,drawFrame,exportMP4,exportWebM,
+  mp4Support,webmSupport,prefetchTiles,computePhotoTriggers,haversine,project};
+</script>
+</body>
+</html>

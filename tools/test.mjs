@@ -1,0 +1,192 @@
+// Phase 0 verification: parsers, sample render, MP4/WebM export, layout shots.
+// Usage: node tools/test.mjs [shots]
+import puppeteer from "puppeteer-core";
+import { execSync, execFile, spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const outDir = path.join(root, "tests", "out");
+fs.mkdirSync(outDir, { recursive: true });
+const chrome = execSync("find ~/workspace/shot-tool/chrome-headless-shell -name chrome-headless-shell -type f | head -1").toString().trim();
+const server = spawn("python3", ["-m", "http.server", "8793"], { cwd: root, stdio: "ignore" });
+await new Promise(r => setTimeout(r, 900));
+let failures = 0;
+const check = (name, ok, extra = "") => {
+  console.log(`${ok ? "PASS" : "FAIL"} ${name}${extra ? " — " + extra : ""}`);
+  if (!ok) failures++;
+};
+try {
+  const proxy = process.env.https_proxy ? new URL(process.env.https_proxy) : null;
+  const args = ["--no-sandbox", "--disable-gpu"];
+  if (proxy) args.push(`--proxy-server=${proxy.protocol}//${proxy.host}`,
+    "--proxy-bypass-list=127.0.0.1;localhost");
+  const browser = await puppeteer.launch({ executablePath: chrome, args });
+  const page = await browser.newPage();
+  if (proxy && proxy.username) {
+    await page.authenticate({ username: decodeURIComponent(proxy.username),
+      password: decodeURIComponent(proxy.password) });
+  }
+  const errors = [];
+  page.on("pageerror", e => errors.push(String(e)));
+  page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
+  // The VM headless Chrome cannot authenticate to the egress proxy, so tile
+  // requests are served from a curl-fetched local cache (real GSI tiles,
+  // with the same Access-Control-Allow-Origin: * the server sends).
+  const tileDir = path.join(outDir, "tiles");
+  fs.mkdirSync(tileDir, { recursive: true });
+  await page.setRequestInterception(true);
+  page.on("request", async (req) => {
+    const url = req.url();
+    if (!url.includes("cyberjapandata.gsi.go.jp")) { req.continue(); return; }
+    const name = url.replace(/[^a-zA-Z0-9]+/g, "_");
+    const file = path.join(tileDir, name);
+    try {
+      if (!fs.existsSync(file)) {
+        await new Promise((res, rej) =>
+          execFile("curl", ["-sS", "--max-time", "20", "-o", file, url],
+            (e) => e ? rej(e) : res()));
+      }
+      req.respond({ status: 200,
+        contentType: url.endsWith(".jpg") ? "image/jpeg" : "image/png",
+        headers: { "Access-Control-Allow-Origin": "*" },
+        body: fs.readFileSync(file) });
+    } catch (e) { req.abort(); }
+  });
+  await page.setViewport({ width: 1600, height: 1000, deviceScaleFactor: 1.2 });
+  await page.goto("http://127.0.0.1:8793/index.html", { waitUntil: "networkidle0", timeout: 30000 });
+
+  // --- parsers ---
+  const fx = n => fs.readFileSync(path.join(root, "tests", "fixtures", n));
+  const parsed = await page.evaluate(async (gpx, kml, kmzB64, jpgB64) => {
+    const T = window.__tabiato;
+    const g = T.parseGPX(gpx, "test.gpx");
+    const k = T.parseKML(kml, "test.kml");
+    const kmzBuf = Uint8Array.from(atob(kmzB64), c => c.charCodeAt(0)).buffer;
+    const z = await T.parseKMZ(kmzBuf, "test.kmz");
+    const jpgBuf = Uint8Array.from(atob(jpgB64), c => c.charCodeAt(0)).buffer;
+    const ex = T.parseEXIF(jpgBuf);
+    return {
+      gpxPts: g.points.length, gpxDist: Math.round(g.dist), gpxTime: !!g.t0,
+      kmlSegs: k.segments.length, kmlPts: k.points.length, kmlTime: !!k.t0,
+      kmzPts: z.points.length,
+      exifLat: ex && ex.lat, exifLon: ex && ex.lon, exifTime: ex && ex.time,
+    };
+  }, fx("test.gpx").toString(), fx("test.kml").toString(),
+     fx("test.kmz").toString("base64"), fx("photo-exif.jpg").toString("base64"));
+  console.log("parsed:", JSON.stringify(parsed));
+  check("GPX parse", parsed.gpxPts === 3 && parsed.gpxDist > 1000 && parsed.gpxTime);
+  check("KML parse (gx:Track + LineString)", parsed.kmlSegs === 2 && parsed.kmlTime);
+  check("KMZ parse", parsed.kmzPts === parsed.kmlPts);
+  check("EXIF GPS", Math.abs(parsed.exifLat - 35.005) < 1e-6 && Math.abs(parsed.exifLon - 135.765) < 1e-6,
+    `${parsed.exifLat},${parsed.exifLon}`);
+  check("EXIF time", !!parsed.exifTime, parsed.exifTime && new Date(parsed.exifTime).toISOString());
+
+  // --- sample load + render + tile fetch ---
+  await page.evaluate(() => window.__tabiato.loadSample());
+  await new Promise(r => setTimeout(r, 2500)); // tiles
+  const sample = await page.evaluate(() => {
+    const T = window.__tabiato;
+    T.state.progress = 0.45;
+    return {
+      tracks: T.state.tracks.length, photos: T.state.photos.length,
+      dist: Math.round(T.state.journey.totalDist),
+      triggers: T.state.photoTriggers.size,
+      cur: T.journeyAt(0.45),
+    };
+  });
+  console.log("sample:", JSON.stringify({ ...sample, cur: undefined }));
+  check("sample journey", sample.tracks === 1 && sample.photos === 6 && sample.dist > 5000);
+  check("photo triggers", sample.triggers >= 4, `${sample.triggers}/6`);
+  await page.evaluate(() => { document.querySelector("#scrub").value = 450; document.querySelector("#scrub").dispatchEvent(new Event("input")); });
+  await new Promise(r => setTimeout(r, 600));
+
+  // --- export MP4 (short, small) ---
+  const mp4 = await page.evaluate(async () => {
+    const T = window.__tabiato;
+    Object.assign(T.settings, { duration: 3, outW: 640, outH: 360, fps: 30, format: "mp4" });
+    T.computePhotoTriggers();
+    const pre = await T.prefetchTiles(null);
+    const blob = await T.exportMP4(() => {});
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    return { size: blob.size, type: blob.type, b64: btoa(bin), pre };
+  });
+  fs.writeFileSync(path.join(outDir, "sample.mp4"), Buffer.from(mp4.b64, "base64"));
+  console.log("mp4:", mp4.size, "bytes, tiles:", JSON.stringify(mp4.pre));
+  check("MP4 export size", mp4.size > 20000);
+  check("tile prefetch", mp4.pre.total > 0 && mp4.pre.failed === 0, JSON.stringify(mp4.pre));
+
+  // --- export WebM ---
+  const webm = await page.evaluate(async () => {
+    const T = window.__tabiato;
+    Object.assign(T.settings, { duration: 2, outW: 640, outH: 360, fps: 30, format: "webm" });
+    T.computePhotoTriggers();
+    const blob = await T.exportWebM(() => {});
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    return { size: blob.size, type: blob.type, b64: btoa(bin) };
+  });
+  fs.writeFileSync(path.join(outDir, "sample.webm"), Buffer.from(webm.b64, "base64"));
+  console.log("webm:", webm.size, "bytes");
+  check("WebM export size", webm.size > 10000);
+
+  // --- file upload flow (GPX + EXIF photo + plain photo) ---
+  const input = await page.$("#trackInput");
+  await input.uploadFile(path.join(root, "tests", "fixtures", "test.gpx"));
+  const pinput = await page.$("#photoInput");
+  await pinput.uploadFile(path.join(root, "tests", "fixtures", "photo-exif.jpg"),
+    path.join(root, "tests", "fixtures", "photo-plain.jpg"));
+  await new Promise(r => setTimeout(r, 800));
+  const up = await page.evaluate(() => {
+    const T = window.__tabiato;
+    return { tracks: T.state.tracks.length, photos: T.state.photos.length,
+      withPos: T.state.photos.filter(p => p.lat != null).length,
+      warn: document.querySelector("#photoWarn").textContent };
+  });
+  console.log("upload:", JSON.stringify(up));
+  check("upload GPX+photos", up.tracks === 2 && up.photos === 8 && up.withPos === 7);
+  check("no-position photo warned", up.warn.includes("位置なし"));
+
+  // --- 9:16 + heading-up + map-none render/export ---
+  const vert = await page.evaluate(async () => {
+    const T = window.__tabiato;
+    Object.assign(T.settings, { duration: 2, outW: 360, outH: 640, fps: 30,
+      format: "mp4", heading: "heading", mapType: "none", aspect: "9:16" });
+    T.computePhotoTriggers();
+    const blob = await T.exportMP4(() => {});
+    Object.assign(T.settings, { heading: "north", mapType: "dark", aspect: "16:9" });
+    return { size: blob.size };
+  });
+  console.log("vertical mp4:", vert.size);
+  check("9:16 heading-up map-none MP4", vert.size > 10000);
+
+  // restore defaults for shots
+  await page.evaluate(() => {
+    const T = window.__tabiato;
+    Object.assign(T.settings, { duration: 30, outW: 1920, outH: 1080, fps: 30, format: "mp4" });
+    T.computePhotoTriggers();
+    T.state.progress = 0.45;
+    document.querySelector("#scrub").value = 450;
+    document.querySelector("#scrub").dispatchEvent(new Event("input"));
+  });
+  await new Promise(r => setTimeout(r, 800));
+
+  if (process.argv.includes("shots")) {
+    for (const [name, w, h] of [["desktop", 1600, 1000], ["portrait", 430, 932], ["landscape", 932, 430]]) {
+      await page.setViewport({ width: w, height: h, deviceScaleFactor: 1.4 });
+      await new Promise(r => setTimeout(r, 700));
+      await page.screenshot({ path: path.join(outDir, `shot-${name}.png`) });
+      console.log("shot", name);
+    }
+  }
+  check("no page errors", errors.length === 0, errors.join(" | ").slice(0, 400));
+  await browser.close();
+} finally {
+  server.kill();
+}
+console.log(failures ? `\n${failures} FAILURES` : "\nALL PASS");
+process.exit(failures ? 1 : 0);

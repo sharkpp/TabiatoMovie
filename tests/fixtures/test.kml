@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">
+<Document><Placemark><gx:Track>
+<when>2026-12-29T05:00:00Z</when><gx:coord>135.7600 35.0000 40</gx:coord>
+<when>2026-12-29T05:10:00Z</when><gx:coord>135.7650 35.0050 55</gx:coord>
+<when>2026-12-29T05:20:00Z</when><gx:coord>135.7700 35.0100 70</gx:coord>
+</gx:Track></Placemark>
+<Placemark><LineString><coordinates>135.7600,35.0000,40 135.7700,35.0100,70</coordinates></LineString></Placemark>
+</Document></kml>

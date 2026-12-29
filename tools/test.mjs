@@ -188,6 +188,34 @@ try {
   });
   await new Promise(r => setTimeout(r, 800));
 
+  // --- camera: whole fit, auto zoom bounds, smooth heading, tilt ---
+  const cam = await page.evaluate(async () => {
+    const T = window.__tabiato;
+    T.loadSample();
+    const fit = T.fitZoom(960, 540);
+    Object.assign(T.settings, { camera: "whole", zoom: 14.5, autoZoom: false, heading: "north", pitch: 0 });
+    const whole = T.cameraFor(0.5, 960, 540);
+    Object.assign(T.settings, { camera: "follow", autoZoom: true, zoom: 14.5 });
+    let zmin = 99, zmax = -99;
+    for (let k = 0; k <= 20; k++) {
+      const z = T.cameraFor(k / 20, 960, 540).zoom;
+      zmin = Math.min(zmin, z); zmax = Math.max(zmax, z);
+    }
+    Object.assign(T.settings, { autoZoom: false, heading: "smooth" });
+    const hs = [0, 0.25, 0.5, 0.75, 1].map(p => T.smoothHeading(p));
+    Object.assign(T.settings, { heading: "north", pitch: 42, duration: 2, outW: 640, outH: 360, fps: 30, format: "mp4" });
+    T.computePhotoTriggers();
+    const blob = await T.exportMP4(() => {});
+    Object.assign(T.settings, { pitch: 0, duration: 30, outW: 1920, outH: 1080, camera: "follow" });
+    return { fit, wholeZoom: whole.zoom, zmin, zmax, hs, tiltSize: blob.size };
+  });
+  console.log("camera:", JSON.stringify(cam));
+  check("whole fit zoom sane", cam.fit > 11.5 && cam.fit < 15, `fit=${cam.fit.toFixed(2)}`);
+  check("auto zoom bounded around slider", cam.zmin >= 13.1 && cam.zmax <= 15.9,
+    `${cam.zmin.toFixed(2)}..${cam.zmax.toFixed(2)}`);
+  check("smooth heading finite", cam.hs.every(Number.isFinite));
+  check("tilt MP4 export", cam.tiltSize > 10000);
+
   if (process.argv.includes("shots")) {
     for (const [name, w, h] of [["desktop", 1600, 1000], ["portrait", 430, 932], ["landscape", 932, 430]]) {
       await page.setViewport({ width: w, height: h, deviceScaleFactor: 1.4 });

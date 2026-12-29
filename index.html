@@ -140,7 +140,7 @@ select.textin{flex:none}
 </head>
 <body data-mtab="settings">
 <header>
-  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.1.2</small></span>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.2.0</small></span>
   <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
   <span class="spacer"></span>
   <span class="saved">ファイルはこの端末の中だけで処理されます</span>
@@ -221,10 +221,17 @@ select.textin{flex:none}
       <span class="seg" id="cameraSeg">
         <button data-camera="follow" class="on">追従</button><button data-camera="whole">全体</button><button data-camera="lookahead">先読み</button>
       </span></div>
+    <p class="note" id="cameraNote"></p>
     <div class="ctl"><span class="lab">向き</span>
       <span class="seg" id="headingSeg">
-        <button data-heading="north" class="on">北固定</button><button data-heading="heading">進行方向</button>
+        <button data-heading="north" class="on">北固定</button><button data-heading="heading">進行方向</button><button data-heading="smooth">ゆっくり追従</button>
       </span></div>
+    <div class="ctl"><span class="lab">視点</span>
+      <span class="seg" id="pitchSeg">
+        <button data-pitch="0" class="on">真上</button><button data-pitch="42">斜め上</button>
+      </span></div>
+    <div class="ctl"><span class="lab">傾き<small>斜め上から見た角度</small></span>
+      <input type="range" class="wide" id="pitchRange" min="0" max="55" step="1" value="0"></div>
     <div class="ctl"><span class="lab">ズーム<small id="zoomNote">追従時の近さ</small></span>
       <input type="range" class="wide" id="zoomRange" min="11" max="17" step="0.1" value="14.5"></div>
     <div class="ctl"><span class="lab">速度でズームを変える<small>速いほど引いて、遅いほど寄る</small></span>
@@ -318,7 +325,7 @@ select.textin{flex:none}
 <div class="toast" id="toast"></div>
 <script>
 "use strict";
-/* たびあとムービー（仮称） v0.1.2 — Phase 0
+/* たびあとムービー（仮称） v0.2.0 — Phase 0
    GPX/KML/KMZ + 位置情報付き写真 -> 地図トラッキング動画。完全クライアントサイド。 */
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.min(b,Math.max(a,v));
@@ -594,7 +601,7 @@ const state={
 };
 const settings={
   aspect:"16:9", mapOn:true, mapType:"dark", camera:"follow", heading:"north",
-  zoom:14.5, autoZoom:false, pace:"time", duration:30, dwell:"shorten",
+  zoom:14.5, autoZoom:false, pitch:0, pace:"time", duration:30, dwell:"shorten",
   glow:true, remain:"dots", title:"",
   photoCond:"distance", radius:500, photoStyle:"pip", photoSec:3, tzOffsetMin:0,
   hud:true, pins:true, intro:true, graph:"elev",
@@ -809,10 +816,58 @@ function fitZoom(W,H){
     minX=Math.min(minX,w.x);maxX=Math.max(maxX,w.x);
     minY=Math.min(minY,w.y);maxY=Math.max(maxY,w.y);
   }
-  const pad=0.82;
-  const zx=Math.log2(W*pad/Math.max(1,(maxX-minX)));
-  const zy=Math.log2(H*pad/Math.max(1,(maxY-minY)));
+  const pad=0.9;
+  const zx=Math.log2(W*pad/Math.max(1e-9,(maxX-minX)));
+  const zy=Math.log2(H*pad/Math.max(1e-9,(maxY-minY)));
   return clamp(Math.min(zx,zy),2,17);
+}
+function smoothedSpeedKmh(progress){
+  const a=journeyAt(clamp(progress-0.01,0,1)), b=journeyAt(clamp(progress+0.01,0,1));
+  if(a&&b&&b.time&&a.time&&b.time>a.time){
+    return Math.abs(b.dist-a.dist)/((b.time-a.time)/1000)*3.6;
+  }
+  let sum=0,n=0;
+  for(let k=-2;k<=2;k++){
+    const p=journeyAt(clamp(progress+k*0.004,0,1));
+    if(p){ sum+=(p.speed||0)*3.6; n++; }
+  }
+  return n?sum/n:0;
+}
+function rawHeading(progress){
+  const a=journeyAt(clamp(progress-0.004,0,1)), b=journeyAt(clamp(progress+0.004,0,1));
+  if(a&&b&&(a.lat!==b.lat||a.lon!==b.lon)) return bearing(a,b);
+  return null;
+}
+function smoothHeading(progress){
+  /* 急な角度変更に遅れて追従する向き。書き出しでも同じになるよう
+     進捗の関数として決定的に計算し、キャッシュする。 */
+  const j=state.journey;
+  const key=`${j.points.length}|${settings.duration}|${settings.pace}|${settings.dwell}|${j.totalDist.toFixed(1)}`;
+  if(!state.headingCache||state.headingCache.key!==key){
+    const steps=Math.max(10,Math.ceil(settings.duration*10));
+    const tau=2.8; /* 秒: 大きいほどゆっくり */
+    const arr=new Array(steps+1);
+    let cur=rawHeading(0)??0;
+    arr[0]=cur;
+    for(let i=1;i<=steps;i++){
+      const target=rawHeading(i/steps);
+      if(target!=null){
+        let diff=target-cur;
+        while(diff>Math.PI) diff-=2*Math.PI;
+        while(diff<-Math.PI) diff+=2*Math.PI;
+        const alpha=1-Math.exp(-(settings.duration/steps)/tau);
+        cur+=diff*alpha;
+      }
+      arr[i]=cur;
+    }
+    state.headingCache={key,arr,steps};
+  }
+  const {arr,steps}=state.headingCache;
+  const f=clamp(progress,0,1)*steps, i=Math.min(steps-1,Math.floor(f));
+  let diff=arr[i+1]-arr[i];
+  while(diff>Math.PI) diff-=2*Math.PI;
+  while(diff<-Math.PI) diff+=2*Math.PI;
+  return arr[i]+diff*(f-i);
 }
 function cameraFor(progress,W,H,exact){
   const cur=journeyAt(progress);
@@ -826,28 +881,30 @@ function cameraFor(progress,W,H,exact){
       minLon=Math.min(minLon,p.lon);maxLon=Math.max(maxLon,p.lon);
     }
     lat=(minLat+maxLat)/2; lon=(minLon+maxLon)/2;
-    zoom=fitZoom(W,H);
+    /* ズームのスライダーは「全体表示からの寄り引き」として効く */
+    zoom=clamp(fitZoom(W,H)+(settings.zoom-14.5)*0.6,2,18);
   }else{
     if(settings.autoZoom){
-      const kmh=(cur.speed||0)*3.6;
-      zoom=clamp(16.2-Math.log2(1+kmh/4)*1.15,11.5,16.5);
+      /* スライダーの位置を中心に、平滑化した速度で±1.3段だけ動かす */
+      const kmh=smoothedSpeedKmh(progress);
+      zoom=settings.zoom+clamp(Math.log2(18/(kmh+6)),-1.3,1.3);
     }
     if(settings.camera==="lookahead"){
-      const ahead=journeyAt(clamp(progress+0.012,0,1));
-      if(ahead){ lat=lerp(cur.lat,ahead.lat,0.55); lon=lerp(cur.lon,ahead.lon,0.55); }
+      /* 進行方向の先を画面中心寄りに置き、現在位置を後ろへ下げる */
+      const ahead=journeyAt(clamp(progress+0.03,0,1));
+      if(ahead){ lat=lerp(cur.lat,ahead.lat,0.65); lon=lerp(cur.lon,ahead.lon,0.65); }
     }
   }
   let heading=0;
-  if(settings.heading==="heading"&&settings.camera!=="whole"){
-    /* 前後少し先の向きで平滑化 */
-    const a=journeyAt(clamp(progress-0.004,0,1)), b=journeyAt(clamp(progress+0.004,0,1));
-    if(a&&b&&(a.lat!==b.lat||a.lon!==b.lon)) heading=bearing(a,b);
+  if(settings.camera!=="whole"){
+    if(settings.heading==="heading") heading=rawHeading(progress)??0;
+    else if(settings.heading==="smooth") heading=smoothHeading(progress);
   }
   return {lat,lon,zoom,heading,cur};
 }
 
 /* ---------- 描画（プレビューと書き出しで共用） ---------- */
-function drawFrame(ctx,W,H,progress){
+function drawScene(ctx,W,H,progress,sceneOnly){
   const j=state.journey;
   const mapDef=MAP_TYPES[settings.mapType];
   ctx.save();
@@ -971,6 +1028,7 @@ function drawFrame(ctx,W,H,progress){
   ctx.lineTo(ms.x+Math.sin(headA-2.5)*9*unit,ms.y-Math.cos(headA-2.5)*9*unit);
   ctx.closePath(); ctx.fill();
   ctx.restore();
+  if(sceneOnly){ ctx.restore(); return; }
   /* 写真オーバーレイ */
   drawPhotoOverlay(ctx,W,H,progress,unit,cur);
   /* HUD */
@@ -1042,6 +1100,107 @@ function drawFrame(ctx,W,H,progress){
     ctx.restore();
   }
   ctx.restore();
+}
+let tiltCanvas=null;
+function drawFrame(ctx,W,H,progress){
+  const pitch=settings.pitch||0;
+  if(pitch<1||!state.journey){ drawScene(ctx,W,H,progress,false); return; }
+  /* 真上から描いた画を、斜め上から見た画へ透視変換する。
+     HUD・写真・タイトルは変換せず上に重ねる。 */
+  if(!tiltCanvas) tiltCanvas=document.createElement("canvas");
+  if(tiltCanvas.width!==W||tiltCanvas.height!==H){ tiltCanvas.width=W; tiltCanvas.height=H; }
+  const off=tiltCanvas.getContext("2d");
+  drawScene(off,W,H,progress,true);
+  const p=pitch*DEG, c=Math.cos(p), k=Math.tan(p)*0.85;
+  const grad=ctx.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0,"#1b2c3d"); grad.addColorStop(0.45,"#101b26"); grad.addColorStop(1,"#0a0e13");
+  ctx.fillStyle=grad; ctx.fillRect(0,0,W,H);
+  const strip=3;
+  for(let dy=0;dy<H;dy+=strip){
+    const v=(dy+strip/2-H/2)/H;              /* 出力側の中心からの相対位置 */
+    const u=v/(c+k*v);                       /* 入力側へ逆変換 */
+    const sy=H/2+u*H;
+    if(sy<-strip||sy>H) continue;
+    const scaleX=1/(1-k*u);
+    const srcH=Math.max(1,strip*(c+k*v)*(c+k*v)/c);
+    ctx.drawImage(tiltCanvas,0,sy-srcH/2,W,srcH,
+      (W-W*scaleX)/2,dy,W*scaleX,strip+1);
+  }
+  drawOverlays(ctx,W,H,progress);
+}
+function drawOverlays(ctx,W,H,progress){
+  /* 傾き変換の後に重ねる要素だけを描く（drawSceneの後半と同じ内容を
+     sceneOnlyで止めた分）。実装はdrawScene側と共通化せず、ここでは
+     写真・HUD・タイトル・出典を描く。 */
+  const j=state.journey; if(!j) return;
+  const cur=journeyAt(progress);
+  const unit=clamp(Math.min(W,H)/540,0.55,2.2);
+  drawPhotoOverlay(ctx,W,H,progress,unit,cur);
+  if(settings.hud){
+    const chips=[
+      [`${(cur.dist/1000).toFixed(1)}`,"km"],
+      [fmtDur(progress*settings.duration),""],
+      [`${Math.round((cur.speed||0)*3.6)}`,"km/h"],
+    ];
+    if(cur.ele!=null) chips.push([`${Math.round(cur.ele)}`,"m"]);
+    ctx.save();
+    let x=16*unit; const y=14*unit;
+    ctx.textBaseline="middle";
+    for(const [v,u] of chips){
+      ctx.font=`700 ${17*unit}px system-ui,sans-serif`;
+      const wv=ctx.measureText(v).width;
+      ctx.font=`400 ${11*unit}px system-ui,sans-serif`;
+      const wu=u?ctx.measureText(u).width+3*unit:0;
+      const w=wv+wu+22*unit, h=34*unit;
+      if(x+w>W-10*unit) break;
+      ctx.fillStyle="rgba(8,14,20,0.72)";
+      roundRect(ctx,x,y,w,h,9*unit); ctx.fill();
+      ctx.fillStyle="#fff";
+      ctx.font=`700 ${17*unit}px system-ui,sans-serif`;
+      ctx.fillText(v,x+11*unit,y+h/2+1);
+      if(u){ ctx.font=`400 ${11*unit}px system-ui,sans-serif`; ctx.fillStyle="#cfe0ec";
+        ctx.fillText(u,x+11*unit+wv+3*unit,y+h/2+2*unit); }
+      x+=w+8*unit;
+    }
+    ctx.restore();
+  }
+  const title=settings.title||defaultTitle();
+  const introT=settings.intro?clamp(1-(progress*settings.duration)/3.2,0,1):0;
+  ctx.save();
+  if(introT>0){
+    ctx.fillStyle=`rgba(5,10,16,${0.45*introT})`;
+    ctx.fillRect(0,0,W,H);
+    ctx.globalAlpha=introT;
+    ctx.fillStyle="#fff";
+    ctx.font=`700 ${clamp(W/22,20,64)}px system-ui,sans-serif`;
+    ctx.fillText(title,28*unit,H-64*unit);
+    ctx.font=`400 ${15*unit}px system-ui,sans-serif`;
+    ctx.fillStyle="#cfe0ec";
+    ctx.fillText(subtitleText(),30*unit,H-36*unit);
+    ctx.globalAlpha=1;
+  }else if(title){
+    ctx.shadowColor="rgba(0,0,0,0.8)"; ctx.shadowBlur=10*unit;
+    ctx.fillStyle="#fff";
+    ctx.font=`700 ${21*unit}px system-ui,sans-serif`;
+    ctx.fillText(title,18*unit,H-38*unit);
+    ctx.font=`400 ${12.5*unit}px system-ui,sans-serif`;
+    ctx.fillStyle="#cfe0ec";
+    ctx.fillText(subtitleText(),19*unit,H-16*unit);
+    ctx.shadowBlur=0;
+  }
+  ctx.restore();
+  const mapDef=MAP_TYPES[settings.mapType];
+  if(settings.mapOn&&mapDef.attr){
+    ctx.save();
+    ctx.font=`400 ${Math.max(10,10.5*unit)}px system-ui,sans-serif`;
+    ctx.textAlign="right"; ctx.textBaseline="top";
+    const tw=ctx.measureText(mapDef.attr).width;
+    ctx.fillStyle="rgba(8,14,20,0.45)";
+    ctx.fillRect(W-tw-16*unit,6*unit,tw+10*unit,17*unit);
+    ctx.fillStyle="rgba(255,255,255,0.82)";
+    ctx.fillText(mapDef.attr,W-11*unit,9*unit);
+    ctx.restore();
+  }
 }
 function roundRect(ctx,x,y,w,h,r){
   ctx.beginPath();
@@ -1601,6 +1760,15 @@ function loadSettings(){
     if(s) Object.assign(settings,s);
   }catch(e){}
 }
+function updateCameraNote(){
+  $("#cameraNote").textContent={
+    follow:"追従: 現在位置を画面の中心に置いて進みます。",
+    whole:"全体: ルート全体が入る大きさで固定します。ズームのスライダーはそこからの寄り引きです。",
+    lookahead:"先読み: 進行方向の先を中心寄りに置き、現在位置を後ろへ下げて進みます。これから行く先が広く見えます。",
+  }[settings.camera]||"";
+  $("#zoomNote").textContent=settings.camera==="whole"
+    ? "全体表示からの寄り引き" : "追従時の近さ（速度連動の中心）";
+}
 function updateMapNote(){
   const def=MAP_TYPES[settings.mapType];
   $("#mapNote").textContent=!settings.mapOn
@@ -1646,7 +1814,16 @@ function wireUI(){
     settings.aspect=v; syncResolutionFromAspect(); fitPreview(); refresh(false);
   });
   segWire("#mapTypeSeg","map",v=>{ settings.mapType=v; updateMapNote(); refresh(false); });
-  segWire("#cameraSeg","camera",v=>{ settings.camera=v; refresh(false); });
+  segWire("#cameraSeg","camera",v=>{ settings.camera=v; updateCameraNote(); refresh(false); });
+  segWire("#pitchSeg","pitch",v=>{
+    settings.pitch=Number(v); $("#pitchRange").value=settings.pitch; refresh(false);
+  });
+  $("#pitchRange").value=settings.pitch;
+  $("#pitchRange").addEventListener("input",e=>{
+    settings.pitch=parseFloat(e.target.value);
+    segSet("#pitchSeg","pitch",settings.pitch<1?0:42);
+    drawPreview(); saveSettings();
+  });
   segWire("#headingSeg","heading",v=>{ settings.heading=v; refresh(false); });
   segWire("#paceSeg","pace",v=>{ settings.pace=v; refresh(false); });
   segWire("#dwellSeg","dwell",v=>{ settings.dwell=v; refresh(true); });
@@ -1732,6 +1909,8 @@ function applySettingsToUI(){
   segSet("#mapTypeSeg","map",settings.mapType);
   segSet("#cameraSeg","camera",settings.camera);
   segSet("#headingSeg","heading",settings.heading);
+  segSet("#pitchSeg","pitch",(settings.pitch||0)<1?0:42);
+  updateCameraNote();
   segSet("#paceSeg","pace",settings.pace);
   segSet("#dwellSeg","dwell",settings.dwell);
   segSet("#remainSeg","remain",settings.remain);
@@ -1807,7 +1986,7 @@ updateExportNote();
 /* テスト用フック */
 window.__tabiato={state,settings,parseGPX,parseKML,parseKMZ,parseEXIF,muxMP4,
   buildJourney,journeyAt,loadSample,addFiles,drawFrame,exportMP4,exportWebM,
-  mp4Support,webmSupport,prefetchTiles,computePhotoTriggers,haversine,project};
+  mp4Support,webmSupport,prefetchTiles,computePhotoTriggers,haversine,project,cameraFor,fitZoom,smoothHeading};
 </script>
 </body>
 </html>

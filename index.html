@@ -146,7 +146,7 @@ select.textin{flex:none}
 </head>
 <body data-mtab="files">
 <header>
-  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.5</small></span>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.6</small></span>
   <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
   <span class="spacer"></span>
   <span class="saved">ファイルはこの端末の中だけで処理されます</span>
@@ -307,6 +307,11 @@ select.textin{flex:none}
     <div class="ctl"><span class="lab">冒頭タイトルカード</span><button class="toggle" id="introOn" aria-label="冒頭タイトルカード"></button></div>
 
     <h2 id="secExport">書き出し</h2>
+    <div class="seg" id="exportTabs" style="display:flex;margin-bottom:10px">
+      <button data-etab="format" class="on" style="flex:1">形式・サイズ</button>
+      <button data-etab="file" style="flex:1">ファイル・情報</button>
+    </div>
+    <div id="etab-format">
     <div class="ctl"><span class="lab">解像度</span>
       <span class="seg" id="resSeg">
         <button data-res="1280x720">720p</button><button data-res="1920x1080" class="on">1080p</button><button data-res="3840x2160">4K</button>
@@ -326,8 +331,14 @@ select.textin{flex:none}
     <div class="ctl"><span class="lab">ビットレート</span>
       <span class="seg" id="bitrateSeg"><button data-br="auto" class="on">自動</button><button data-br="manual">指定</button></span>
       <span class="num"><input id="bitrateIn" type="number" value="12" min="1" max="100" step="1"><span>Mbps</span></span></div>
+    </div>
+    <div id="etab-file" style="display:none">
     <div class="ctl"><span class="lab">ファイル名</span>
       <input class="textin" id="fileNameIn" type="text" value="tabiato-movie" style="flex:1;text-align:right"></div>
+    <div class="ctl"><span class="lab">位置情報を付ける<small>出発地点。MP4のみ</small></span>
+      <button class="toggle" id="geoMetaOn" aria-label="位置情報を付ける"></button></div>
+    <p class="note">タイトルと撮影日（トラックの開始時刻）も動画のメタ情報に入ります。位置情報は出発地点の座標です。</p>
+    </div>
     <p class="note" id="exportNote"></p>
     <button class="btn primary bigbtn" id="exportBtn" disabled>書き出し開始</button>
     <button class="btn bigbtn" id="exportCancel" style="display:none">中止する</button>
@@ -666,7 +677,7 @@ const state={
 };
 const settings={
   aspect:"16:9", mapOn:true, mapType:"dark", camera:"follow", heading:"north",
-  zoom:14.5, autoZoom:false, pitch:0, pace:"time", duration:30, dwell:"shorten",
+  zoom:14.5, autoZoom:false, pitch:0, pace:"time", duration:30, dwell:"shorten", geoMeta:true,
   glow:true, remain:"dots", title:"",
   photoCond:"distance", radius:500, photoStyle:"pip", photoSec:3, tzOffsetMin:0,
   photoIn:"fade", photoOut:"fade", photoAlign:"br",
@@ -1103,7 +1114,7 @@ function drawScene(ctx,W,H,progress,sceneOnly,centerY){
   if(settings.hud){
     const chips=[
       [`${(cur.dist/1000).toFixed(1)}`,"km"],
-      [fmtDur(progress*settings.duration),""],
+      [fmtDur(cur.time&&j.t0?(cur.time-j.t0)/1000:progress*(j.totalWarp||settings.duration)),""],
       [`${Math.round((cur.speed||0)*3.6)}`,"km/h"],
     ];
     if(cur.ele!=null) chips.push([`${Math.round(cur.ele)}`,"m"]);
@@ -1276,6 +1287,18 @@ function roundRect(ctx,x,y,w,h,r){
   ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
   ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
 }
+let fileNameManual=false;
+function sanitizeFileName(name){
+  return String(name||"").replace(/[\\/:*?"<>|]/g,"_").trim();
+}
+function setTitleAndFileName(title){
+  settings.title=title;
+  const ti=$("#titleIn"); if(ti) ti.value=title;
+  fileNameManual=false;
+  const fn=$("#fileNameIn");
+  if(fn) fn.value=sanitizeFileName(title)||"tabiato-movie";
+  saveSettings();
+}
 function defaultTitle(){
   const j=state.journey;
   if(!j||!j.tracks.length) return "";
@@ -1404,13 +1427,13 @@ function drawPhotoOverlay(ctx,W,H,progress,unit,cur){
 }
 
 /* ---------- MP4 muxer（H.264 / avcC） ---------- */
-function muxMP4(samples,W,H,fps,avcC){
+function muxMP4(samples,W,H,fps,avcC,meta){
   /* samples: [{data:Uint8Array(AVCC形式), key:boolean}] */
   const enc=new TextEncoder();
   const box=(type,...parts)=>{
     let size=8; for(const p of parts) size+=p.byteLength;
     const out=new Uint8Array(size), dv=new DataView(out.buffer);
-    dv.setUint32(0,size); out.set(enc.encode(type),4);
+    dv.setUint32(0,size); out.set(typeof type==="string"?enc.encode(type):type,4);
     let o=8; for(const p of parts){ out.set(p,o); o+=p.byteLength; }
     return out;
   };
@@ -1470,7 +1493,23 @@ function muxMP4(samples,W,H,fps,avcC){
     const minf=box("minf",vmhd,dinf,stbl);
     const mdia=box("mdia",mdhd,hdlr,minf);
     const trak=box("trak",tkhd,mdia);
-    return box("moov",mvhd,trak);
+    let udta=null;
+    if(meta&&(meta.title||meta.lat!=null)){
+      const parts=[];
+      if(meta.lat!=null){
+        const iso=`${meta.lat>=0?"+":"-"}${Math.abs(meta.lat).toFixed(6)}${meta.lon>=0?"+":"-"}${Math.abs(meta.lon).toFixed(6)}/`;
+        parts.push(box(new Uint8Array([0xa9,0x78,0x79,0x7a]),enc.encode(iso)));
+        const keys=box("keys",u32s(0,1),box("mdta",enc.encode("com.apple.quicktime.location.ISO6709")));
+        const data=box("data",u32s(1,0),enc.encode(iso));
+        const ilst=box("ilst",box(new Uint8Array([0,0,0,1]),data));
+        const hdlr2=box("hdlr",u32s(0),enc.encode("mdir"),enc.encode("appl"),u32s(0,0),zeros(1));
+        parts.push(box("meta",u32s(0),hdlr2,keys,ilst));
+      }
+      if(meta.title) parts.push(box(new Uint8Array([0xa9,0x6e,0x61,0x6d]),enc.encode(meta.title)));
+      if(meta.creation) parts.push(box(new Uint8Array([0xa9,0x64,0x61,0x79]),enc.encode(meta.creation)));
+      udta=box("udta",...parts);
+    }
+    return box("moov",mvhd,trak,...(udta?[udta]:[]));
   };
   /* moovサイズはオフセット値に依らないので一度測る */
   const moovSize=buildMoov(0).byteLength;
@@ -1548,7 +1587,13 @@ async function exportMP4(onProgress){
   if(!avcC) throw new Error("エンコーダからコーデック情報（avcC）が得られませんでした");
   if(samples.length!==total) throw new Error(`フレーム数が合いません（${samples.length}/${total}）`);
   onProgress(total,total);
-  const bytes=muxMP4(samples,W,H,fps,avcC);
+  const j=state.journey, start=j&&j.points[0];
+  const bytes=muxMP4(samples,W,H,fps,avcC,{
+    title:settings.title||defaultTitle(),
+    lat:settings.geoMeta&&start?start.lat:null,
+    lon:settings.geoMeta&&start?start.lon:null,
+    creation:j&&j.t0?new Date(j.t0).toISOString().replace(/\.\d{3}Z$/,"Z"):null,
+  });
   return new Blob([bytes],{type:"video/mp4"});
 }
 async function exportWebM(onProgress){
@@ -1584,6 +1629,7 @@ async function exportWebM(onProgress){
 let photoSeq=0;
 async function addFiles(files){
   const errs=[];
+  const tracksBefore=state.tracks.length;
   /* Android Chromeでは、選択直後にinputを空にしたり時間を置いたりすると
      ファイルへの参照が失効して NotReadableError になることがある。
      まず全ファイルの中身をメモリへ読み切ってから解析する。 */
@@ -1592,6 +1638,10 @@ async function addFiles(files){
     catch(e){ return {name:file.name,type:file.type,error:e}; }
   }));
   for(const item of items) await processItem(item,errs);
+  if(state.tracks.length>tracksBefore){
+    const added=state.tracks[tracksBefore];
+    setTitleAndFileName(added.name.replace(/\.(gpx|kml|kmz)$/i,""));
+  }
   state.errors=errs;
   afterDataChange();
   if(errs.length) toast(errs[0]);
@@ -1790,7 +1840,7 @@ function loadSample(){
       lat:pts[idx].lat+0.0006,lon:pts[idx].lon+0.0008,ele:null,time:pts[idx].time,
       manualLat:null,manualLon:null,thumbURL:cv.toDataURL()});
   });
-  if(!settings.title){ settings.title="京都・鴨川ライド（サンプル）"; $("#titleIn").value=settings.title; }
+  setTitleAndFileName("京都・鴨川ライド（サンプル）");
   state.progress=0; $("#scrub").value=0;
   afterDataChange();
   toast("サンプルを読み込みました。再生ボタンで確認できます");
@@ -2028,7 +2078,21 @@ function wireUI(){
   $("#zoomRange").value=settings.zoom;
   $("#zoomRange").addEventListener("input",e=>{ settings.zoom=parseFloat(e.target.value); drawPreview(); saveSettings(); });
   $("#titleIn").value=settings.title;
-  $("#titleIn").addEventListener("input",e=>{ settings.title=e.target.value; drawPreview(); saveSettings(); });
+  $("#titleIn").addEventListener("input",e=>{
+    settings.title=e.target.value;
+    if(!fileNameManual) $("#fileNameIn").value=sanitizeFileName(e.target.value)||"tabiato-movie";
+    drawPreview(); saveSettings();
+  });
+  $("#fileNameIn").addEventListener("input",()=>{ fileNameManual=true; });
+  document.querySelectorAll("#exportTabs button").forEach(b=>b.onclick=()=>{
+    document.querySelectorAll("#exportTabs button").forEach(x=>x.classList.toggle("on",x===b));
+    $("#etab-format").style.display=b.dataset.etab==="format"?"":"none";
+    $("#etab-file").style.display=b.dataset.etab==="file"?"":"none";
+  });
+  const geoBtn=$("#geoMetaOn");
+  const syncGeo=()=>geoBtn.classList.toggle("off",!settings.geoMeta);
+  geoBtn.onclick=()=>{ settings.geoMeta=!settings.geoMeta; syncGeo(); saveSettings(); };
+  syncGeo();
   $("#playBtn").onclick=()=>setPlaying(!state.playing);
   $("#scrub").addEventListener("input",e=>{
     state.progress=e.target.value/1000;

@@ -323,6 +323,37 @@ try {
   });
   check("MP4 ctts written for reordered frames", ctts.hasCtts);
 
+  // --- v0.3.6 title/filename sync, export tabs, geo metadata ---
+  const v36 = await page.evaluate(async () => {
+    const T = window.__tabiato;
+    const gpx = await (await fetch("tests/fixtures/test.gpx")).text();
+    await T.addFiles([new File([gpx], "my-ride.gpx", { type: "application/gpx+xml" })]);
+    const afterAdd = { title: document.querySelector("#titleIn").value,
+      file: document.querySelector("#fileNameIn").value };
+    const ti = document.querySelector("#titleIn");
+    ti.value = "鴨川ライド"; ti.dispatchEvent(new Event("input", { bubbles: true }));
+    const afterTitle = document.querySelector("#fileNameIn").value;
+    const fn = document.querySelector("#fileNameIn");
+    fn.value = "custom-name"; fn.dispatchEvent(new Event("input", { bubbles: true }));
+    ti.value = "別のタイトル"; ti.dispatchEvent(new Event("input", { bubbles: true }));
+    const afterManual = document.querySelector("#fileNameIn").value;
+    const samples = [{ data: new Uint8Array([0,0,0,1,0x65]), key: true, timestamp: 0 }];
+    const bytes = T.muxMP4(samples, 640, 360, 30,
+      new Uint8Array([1,100,0,40,255,225,0,0,1,0,0]),
+      { title: "test", lat: 35.005, lon: 135.765, creation: "2026-12-30T05:00:00Z" });
+    const text = new TextDecoder("latin1").decode(bytes);
+    return { afterAdd, afterTitle, afterManual,
+      tabs: !!document.querySelector("#exportTabs"),
+      geo: text.includes("+35.005000+135.765000/"),
+      isoKey: text.includes("com.apple.quicktime.location.ISO6709") };
+  });
+  console.log("v36:", JSON.stringify(v36));
+  check("track add retitles + filename", v36.afterAdd.title === "my-ride" && v36.afterAdd.file === "my-ride");
+  check("title change updates filename", v36.afterTitle === "鴨川ライド");
+  check("manual filename kept", v36.afterManual === "custom-name");
+  check("export tabs present", v36.tabs);
+  check("MP4 location metadata", v36.geo && v36.isoKey);
+
   if (process.argv.includes("shots")) {
     for (const [name, w, h] of [["desktop", 1600, 1000], ["portrait", 430, 932], ["landscape", 932, 430]]) {
       await page.setViewport({ width: w, height: h, deviceScaleFactor: 1.4 });

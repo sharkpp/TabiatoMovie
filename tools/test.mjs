@@ -311,6 +311,18 @@ try {
   check("EXIF time + XMP GPS both read",
     Math.abs(v34.clat - 35.005) < 1e-6 && v34.ctime === Date.UTC(2026, 0, 1, 3, 0, 0));
 
+  // --- MP4 ctts for B-frame reorder ---
+  const ctts = await page.evaluate(() => {
+    const T = window.__tabiato;
+    const mk = (ts) => ({ data: new Uint8Array([0,0,0,1,0x65]), key: ts === 0, timestamp: ts });
+    // decode order: 0, 3, 1, 2 (frames at 30fps)
+    const samples = [0, 100000, 33333, 66667].map(mk);
+    const bytes = T.muxMP4(samples, 640, 360, 30, new Uint8Array([1,100,0,40,255,225,0,0,1,0,0]));
+    const text = new TextDecoder("latin1").decode(bytes);
+    return { hasCtts: text.includes("ctts"), size: bytes.length };
+  });
+  check("MP4 ctts written for reordered frames", ctts.hasCtts);
+
   if (process.argv.includes("shots")) {
     for (const [name, w, h] of [["desktop", 1600, 1000], ["portrait", 430, 932], ["landscape", 932, 430]]) {
       await page.setViewport({ width: w, height: h, deviceScaleFactor: 1.4 });

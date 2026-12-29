@@ -146,7 +146,7 @@ select.textin{flex:none}
 </head>
 <body data-mtab="files">
 <header>
-  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.4</small></span>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.5</small></span>
   <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
   <span class="spacer"></span>
   <span class="saved">ファイルはこの端末の中だけで処理されます</span>
@@ -354,7 +354,7 @@ select.textin{flex:none}
 <div class="toast" id="toast"></div>
 <script>
 "use strict";
-/* たびあとムービー（仮称） v0.3.4 — Phase 0
+/* たびあとムービー（仮称） v0.3.5 — Phase 0
    GPX/KML/KMZ + 位置情報付き写真 -> 地図トラッキング動画。完全クライアントサイド。 */
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.min(b,Math.max(a,v));
@@ -1442,12 +1442,31 @@ function muxMP4(samples,W,H,fps,avcC){
       u32s(0x00480000,0x00480000),u32s(0),u16s(1),zeros(32),u16s(0x0018),u16s(0xffff),avcCBox);
     const stsd=box("stsd",u32s(0,1),avc1);
     const stts=box("stts",u32s(0,1,samples.length,delta));
+    /* Bフレームで出力順（デコード順）と表示順が違う場合に備え、
+       表示時刻のずれをcttsに書く。書かないと映像が前後して見える。 */
+    let ctts=null;
+    if(samples.some(sm=>sm.timestamp!=null)){
+      const offsets=samples.map((sm,i)=>{
+        const frameIdx=Math.round((sm.timestamp||0)*fps/1e6);
+        return (frameIdx-i)*delta;
+      });
+      const minOff=Math.min(0,...offsets);
+      const shifted=offsets.map(o=>o-minOff);
+      if(shifted.some(o=>o!==0)){
+        const runs=[];
+        for(const o of shifted){
+          if(runs.length&&runs[runs.length-1][1]===o) runs[runs.length-1][0]++;
+          else runs.push([1,o]);
+        }
+        ctts=box("ctts",u32s(0,runs.length,...runs.flat()));
+      }
+    }
     const keyIdx=samples.map((s,i)=>s.key?i+1:0).filter(Boolean);
     const stss=box("stss",u32s(0,keyIdx.length,...keyIdx));
     const stsc=box("stsc",u32s(0,1,1,samples.length,1));
     const stsz=box("stsz",u32s(0,0,samples.length,...samples.map(s=>s.data.byteLength)));
     const stco=box("stco",u32s(0,1,mdatDataOffset));
-    const stbl=box("stbl",stsd,stts,stss,stsc,stsz,stco);
+    const stbl=box("stbl",stsd,stts,...(ctts?[ctts]:[]),stss,stsc,stsz,stco);
     const minf=box("minf",vmhd,dinf,stbl);
     const mdia=box("mdia",mdhd,hdlr,minf);
     const trak=box("trak",tkhd,mdia);
@@ -1506,7 +1525,7 @@ async function exportMP4(onProgress){
       }
       const data=new Uint8Array(chunk.byteLength);
       chunk.copyTo(data);
-      samples.push({data,key:chunk.type==="key"});
+      samples.push({data,key:chunk.type==="key",timestamp:chunk.timestamp});
     },
     error:(e)=>{ encodeError=e; },
   });

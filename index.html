@@ -140,7 +140,7 @@ select.textin{flex:none}
 </head>
 <body data-mtab="settings">
 <header>
-  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.1.1</small></span>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.1.2</small></span>
   <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
   <span class="spacer"></span>
   <span class="saved">ファイルはこの端末の中だけで処理されます</span>
@@ -318,7 +318,7 @@ select.textin{flex:none}
 <div class="toast" id="toast"></div>
 <script>
 "use strict";
-/* たびあとムービー（仮称） v0.1.1 — Phase 0
+/* たびあとムービー（仮称） v0.1.2 — Phase 0
    GPX/KML/KMZ + 位置情報付き写真 -> 地図トラッキング動画。完全クライアントサイド。 */
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.min(b,Math.max(a,v));
@@ -1282,53 +1282,64 @@ async function exportWebM(onProgress){
 let photoSeq=0;
 async function addFiles(files){
   const errs=[];
-  for(const file of files){
-    const name=file.name;
+  /* Android Chromeでは、選択直後にinputを空にしたり時間を置いたりすると
+     ファイルへの参照が失効して NotReadableError になることがある。
+     まず全ファイルの中身をメモリへ読み切ってから解析する。 */
+  const items=await Promise.all(files.map(async(file)=>{
+    try{ return {name:file.name,type:file.type,buf:await file.arrayBuffer()}; }
+    catch(e){ return {name:file.name,type:file.type,error:e}; }
+  }));
+  for(const item of items){
+    const name=item.name;
     try{
-      if(/\.(gpx|kml)$/i.test(name)){
-        const text=await file.text();
-        const tr=/\.gpx$/i.test(name)?parseGPX(text,name):parseKML(text,name);
-        state.tracks.push(tr);
-      }else if(/\.kmz$/i.test(name)){
-        state.tracks.push(await parseKMZ(await file.arrayBuffer(),name));
-      }else if(file.type.startsWith("image/")||/\.(jpe?g|png|webp|heic|heif)$/i.test(name)){
-        await addPhoto(file);
+      if(item.error) throw item.error;
+      const buf=item.buf;
+      const head=new Uint8Array(buf.slice(0,4));
+      const isZip=head[0]===0x50&&head[1]===0x4B;
+      const isImage=(head[0]===0xFF&&head[1]===0xD8)||(head[0]===0x89&&head[1]===0x50)||
+        item.type.startsWith("image/")||/\.(jpe?g|png|webp|heic|heif)$/i.test(name);
+      if(/\.kmz$/i.test(name)||isZip){
+        state.tracks.push(await parseKMZ(buf,name));
+      }else if(isImage&&!/\.(gpx|kml)$/i.test(name)){
+        await addPhoto(item);
       }else{
-        /* 拡張子が無い・違う場合も中身で判定する */
-        const buf=await file.arrayBuffer();
-        const head=new Uint8Array(buf.slice(0,4));
-        if(head[0]===0x50&&head[1]===0x4B){ /* PK: zip = KMZ */
-          state.tracks.push(await parseKMZ(buf,name));
-        }else if((head[0]===0xFF&&head[1]===0xD8)||(head[0]===0x89&&head[1]===0x50)){
-          await addPhoto(file);
+        const text=new TextDecoder().decode(buf);
+        if(/\.gpx$/i.test(name)||/<gpx[\s>]/i.test(text.slice(0,4000))){
+          state.tracks.push(parseGPX(text,name));
+        }else if(/\.kml$/i.test(name)||/<kml[\s>]/i.test(text.slice(0,4000))){
+          state.tracks.push(parseKML(text,name));
         }else{
-          const text=new TextDecoder().decode(buf);
-          if(/<gpx[\s>]/i.test(text.slice(0,4000))) state.tracks.push(parseGPX(text,name));
-          else if(/<kml[\s>]/i.test(text.slice(0,4000))) state.tracks.push(parseKML(text,name));
-          else errs.push(`${name}: 対応していない形式です（GPX/KML/KMZ/画像）。中身がGPX/KML/KMZ/画像のどれでもありませんでした`);
+          errs.push(`${name}: 対応していない形式です（GPX/KML/KMZ/画像）。中身がGPX/KML/KMZ/画像のどれでもありませんでした`);
         }
       }
     }catch(e){
-      errs.push(`${name}: ${e.message||e}`);
+      errs.push(`${name}: ${friendlyError(e)}`);
     }
   }
   state.errors=errs;
   afterDataChange();
   if(errs.length) toast(errs[0]);
 }
-async function addPhoto(file){
-  const buf=await file.arrayBuffer();
-  const exif=/\.jpe?g$/i.test(file.name)||file.type==="image/jpeg"?parseEXIF(buf):null;
+function friendlyError(e){
+  if(e&&e.name==="NotReadableError"){
+    return "ファイルを読み取れませんでした（選択後に参照が失効した可能性があります）。もう一度選び直してください";
+  }
+  return (e&&e.message)||String(e);
+}
+async function addPhoto(item){
+  const buf=item.buf;
+  const exif=/\.jpe?g$/i.test(item.name)||item.type==="image/jpeg"?parseEXIF(buf):null;
+  const blob=new Blob([buf],{type:item.type||"image/jpeg"});
   let bitmap=null;
-  try{ bitmap=await createImageBitmap(file); }catch(e){ bitmap=null; }
+  try{ bitmap=await createImageBitmap(blob); }catch(e){ bitmap=null; }
   if(!bitmap){
     throw new Error("画像を表示できませんでした（HEIC等はブラウザ対応時のみ）");
   }
   state.photos.push({
-    id:++photoSeq,name:file.name,bitmap,
+    id:++photoSeq,name:item.name,bitmap,
     lat:exif?exif.lat:null,lon:exif?exif.lon:null,ele:exif?exif.ele:null,
     time:exif?exif.time:null,manualLat:null,manualLon:null,
-    thumbURL:URL.createObjectURL(file),
+    thumbURL:URL.createObjectURL(blob),
   });
 }
 function afterDataChange(){
@@ -1678,8 +1689,9 @@ function wireUI(){
   });
   $("#addTrackBtn").onclick=()=>$("#trackInput").click();
   $("#addPhotoBtn").onclick=()=>$("#photoInput").click();
-  $("#trackInput").onchange=(e)=>{ addFiles([...e.target.files]); e.target.value=""; };
-  $("#photoInput").onchange=(e)=>{ addFiles([...e.target.files]); e.target.value=""; };
+  /* 読み終わるまでinputを空にしない（Androidで参照が失効するため） */
+  $("#trackInput").onchange=async(e)=>{ await addFiles([...e.target.files]); e.target.value=""; };
+  $("#photoInput").onchange=async(e)=>{ await addFiles([...e.target.files]); e.target.value=""; };
   $("#sampleBtn").onclick=loadSample;
   $("#emptySample").onclick=loadSample;
   const drop=$("#drop");

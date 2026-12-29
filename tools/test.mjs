@@ -216,6 +216,36 @@ try {
   check("smooth heading finite", cam.hs.every(Number.isFinite));
   check("tilt MP4 export", cam.tiltSize > 10000);
 
+  // --- v0.3.0: XMP GPS, photo in/out/align, default tab ---
+  const v3 = await page.evaluate(async () => {
+    const T = window.__tabiato;
+    // XMPにだけGPSがあるJPEGを組み立てる
+    const xmp = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:exif="http://ns.adobe.com/exif/1.0/" exif:GPSLatitude="35,0.300N" exif:GPSLongitude="135,45.900E"/></rdf:RDF></x:xmpmeta>`;
+    const payload = new TextEncoder().encode("http://ns.adobe.com/xap/1.0/\0" + xmp);
+    const seg = new Uint8Array(4 + payload.length);
+    seg.set([0xFF, 0xE1, (payload.length + 2) >> 8, (payload.length + 2) & 255]);
+    seg.set(payload, 4);
+    const jpg = new Uint8Array(2 + seg.length + 2);
+    jpg.set([0xFF, 0xD8]); jpg.set(seg, 2); jpg.set([0xFF, 0xD9], 2 + seg.length);
+    const parsed = T.parseEXIF(jpg.buffer);
+    Object.assign(T.settings, { photoIn: "zoomPin", photoOut: "shrinkPin",
+      photoAlign: "pin", photoStyle: "large", pitch: 42, duration: 2,
+      outW: 640, outH: 360, fps: 30, format: "mp4", camera: "follow" });
+    T.loadSample(); T.computePhotoTriggers();
+    const blob = await T.exportMP4(() => {});
+    Object.assign(T.settings, { pitch: 0, duration: 30, outW: 1920, outH: 1080 });
+    return { lat: parsed && parsed.lat, lon: parsed && parsed.lon,
+      size: blob.size, mtab: document.body.dataset.mtab,
+      zoomMax: document.querySelector("#zoomRange").max,
+      photoAccept: document.querySelector("#photoInput").accept };
+  });
+  console.log("v3:", JSON.stringify(v3));
+  check("XMP GPS parsed", Math.abs(v3.lat - 35.005) < 1e-6 && Math.abs(v3.lon - 135.765) < 1e-6);
+  check("photo pin in/out + tilt export", v3.size > 10000);
+  check("default tab is files", v3.mtab === "files");
+  check("zoom slider extended", Number(v3.zoomMax) >= 18);
+  check("photo input not photo-picker filtered", v3.photoAccept === "*/*");
+
   if (process.argv.includes("shots")) {
     for (const [name, w, h] of [["desktop", 1600, 1000], ["portrait", 430, 932], ["landscape", 932, 430]]) {
       await page.setViewport({ width: w, height: h, deviceScaleFactor: 1.4 });

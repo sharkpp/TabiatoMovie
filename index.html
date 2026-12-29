@@ -94,6 +94,11 @@ h2:first-child{margin-top:0}
 .textin{background:var(--bg);border:1px solid var(--line2);border-radius:8px;padding:7px 11px;color:var(--text);font:inherit;font-size:13px;min-width:0}
 input[type=range].wide{width:140px;accent-color:var(--accent);flex:none}
 select.textin{flex:none}
+.alignGrid{display:grid;grid-template-columns:repeat(3,22px);gap:3px;flex:none}
+.alignGrid button{width:22px;height:18px;border:1px solid var(--line2);background:var(--panel2);border-radius:4px;cursor:pointer;padding:0;position:relative}
+.alignGrid button::after{content:"";position:absolute;width:6px;height:6px;border-radius:2px;background:var(--muted);left:50%;top:50%;transform:translate(-50%,-50%)}
+.alignGrid button.on{border-color:var(--accent2);background:rgba(46,196,182,.18)}
+.alignGrid button.on::after{background:var(--accent2)}
 .tabs{display:flex;gap:4px;margin-bottom:4px;position:sticky;top:-14px;background:var(--panel);padding:14px 0 8px;z-index:2}
 .tabs a{flex:1;text-align:center;padding:7px 0;font-size:12.5px;white-space:nowrap;color:var(--muted);border-radius:8px;background:var(--panel2);text-decoration:none}
 .tabs a:hover{color:var(--text)}
@@ -115,7 +120,8 @@ select.textin{flex:none}
   #gotoExport{display:none}
   .logo small{display:none}
   main{flex-direction:column;flex:none}
-  #center{order:1;padding:10px 12px 6px;justify-content:flex-start}
+  #center{order:1;padding:10px 12px 6px;justify-content:flex-start;
+    position:sticky;top:50px;z-index:30}
   #left,#right{order:2;width:auto;border:none;border-top:1px solid var(--line);overflow:visible;display:none;padding-bottom:96px}
   body[data-mtab="files"] #left,body[data-mtab="settings"] #right{display:block}
   .tabs{display:none}
@@ -138,9 +144,9 @@ select.textin{flex:none}
 }
 </style>
 </head>
-<body data-mtab="settings">
+<body data-mtab="files">
 <header>
-  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.2.0</small></span>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.0</small></span>
   <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
   <span class="spacer"></span>
   <span class="saved">ファイルはこの端末の中だけで処理されます</span>
@@ -163,7 +169,7 @@ select.textin{flex:none}
       <div class="row"><button class="btn" id="sampleBtn">サンプルで試す</button></div>
     </div>
     <input type="file" id="trackInput" accept="*/*" multiple hidden>
-    <input type="file" id="photoInput" accept="image/*,.heic,.heif" multiple hidden>
+    <input type="file" id="photoInput" accept="*/*" multiple hidden>
     <div id="fileErrors"></div>
     <h2>トラック</h2>
     <div id="trackList"><p class="muted">まだありません。GPX/KML/KMZを追加してください。</p></div>
@@ -171,7 +177,7 @@ select.textin{flex:none}
     <div class="thumbs" id="photoGrid"></div>
     <div id="photoWarn"></div>
     <div id="photoDetail"></div>
-    <p class="note">写真の位置はEXIFのGPS、時刻は撮影時刻（DateTimeOriginal）から読みます。
+    <p class="note">写真の位置はEXIFのGPS、時刻は撮影時刻（DateTimeOriginal）から読みます。Androidのフォトピッカー経由だと位置情報が取り除かれることがあるため、写真追加ではファイル選択画面を開きます。位置なしになる場合は、ファイルアプリから元の写真を選んでください。
     時刻だけの写真はトラックから位置を推定します。どちらも無い写真は一覧で警告し、
     押して「現在位置に置く」で割り当てられます。</p>
   </aside>
@@ -233,7 +239,7 @@ select.textin{flex:none}
     <div class="ctl"><span class="lab">傾き<small>斜め上から見た角度</small></span>
       <input type="range" class="wide" id="pitchRange" min="0" max="55" step="1" value="0"></div>
     <div class="ctl"><span class="lab">ズーム<small id="zoomNote">追従時の近さ</small></span>
-      <input type="range" class="wide" id="zoomRange" min="11" max="17" step="0.1" value="14.5"></div>
+      <input type="range" class="wide" id="zoomRange" min="10.5" max="18.5" step="0.1" value="14.5"></div>
     <div class="ctl"><span class="lab">速度でズームを変える<small>速いほど引いて、遅いほど寄る</small></span>
       <button class="toggle off" id="autoZoom" aria-label="速度でズームを変える"></button></div>
 
@@ -263,9 +269,32 @@ select.textin{flex:none}
       </span></div>
     <div class="ctl"><span class="lab">付近とみなす半径</span>
       <span class="num"><input id="radiusIn" type="number" value="500" min="10" max="20000" step="10"><span>m</span></span></div>
-    <div class="ctl"><span class="lab">出し方</span>
+    <div class="ctl"><span class="lab">大きさ</span>
       <span class="seg" id="photoStyleSeg">
-        <button data-style="pip" class="on">隅に小さく</button><button data-style="large">大きく</button><button data-style="full">全面</button>
+        <button data-style="pip" class="on">小さく</button><button data-style="large">大きく</button><button data-style="full">全画面</button>
+      </span></div>
+    <div class="ctl"><span class="lab">揃え方</span>
+      <span class="alignGrid" id="photoAlignSeg">
+        <button data-align="tl" aria-label="左上"></button><button data-align="tc" aria-label="真ん中上"></button><button data-align="tr" aria-label="右上"></button>
+        <button data-align="ml" aria-label="左真ん中"></button><button data-align="mc" aria-label="真ん中"></button><button data-align="mr" aria-label="右真ん中"></button>
+        <button data-align="bl" aria-label="左下"></button><button data-align="bc" aria-label="真ん中下"></button><button data-align="br" class="on" aria-label="右下"></button>
+      </span>
+      <span class="seg" id="photoAlignPinSeg"><button data-align="pin">ピンを中心</button></span></div>
+    <div class="ctl"><span class="lab">入り方</span>
+      <span class="seg" id="photoInSeg">
+        <button data-in="none">効果なし</button><button data-in="fade" class="on">ふわっと</button>
+      </span></div>
+    <div class="ctl"><span class="lab"></span>
+      <span class="seg" id="photoInSeg2">
+        <button data-in="zoomCenter">中心から拡大</button><button data-in="zoomPin">ピンから拡大</button>
+      </span></div>
+    <div class="ctl"><span class="lab">出方</span>
+      <span class="seg" id="photoOutSeg">
+        <button data-out="none">効果なし</button><button data-out="fade" class="on">ふわっと</button>
+      </span></div>
+    <div class="ctl"><span class="lab"></span>
+      <span class="seg" id="photoOutSeg2">
+        <button data-out="shrinkCenter">中心に縮小</button><button data-out="shrinkPin">ピンに縮小</button>
       </span></div>
     <div class="ctl"><span class="lab">表示時間</span>
       <span class="num"><input id="photoSecIn" type="number" value="3" min="0.5" max="15" step="0.5"><span>秒</span></span></div>
@@ -318,14 +347,14 @@ select.textin{flex:none}
   </aside>
 </main>
 <nav id="tabbar">
-  <button data-mtab="files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V6a2 2 0 0 1 2-2h4l2 3h6a2 2 0 0 1 2 2v11z"/></svg>ファイル</button>
-  <button data-mtab="settings" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>地図・動き</button>
+  <button data-mtab="files" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V6a2 2 0 0 1 2-2h4l2 3h6a2 2 0 0 1 2 2v11z"/></svg>ファイル</button>
+  <button data-mtab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>地図・動き</button>
   <button data-mtab="export"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16"/></svg>書き出し</button>
 </nav>
 <div class="toast" id="toast"></div>
 <script>
 "use strict";
-/* たびあとムービー（仮称） v0.2.0 — Phase 0
+/* たびあとムービー（仮称） v0.3.0 — Phase 0
    GPX/KML/KMZ + 位置情報付き写真 -> 地図トラッキング動画。完全クライアントサイド。 */
 const $ = (s) => document.querySelector(s);
 const clamp = (v,a,b)=>Math.min(b,Math.max(a,v));
@@ -492,19 +521,35 @@ async function parseKMZ(buf,name){
 function parseEXIF(buf){
   const dv=new DataView(buf);
   if(buf.byteLength<4 || dv.getUint16(0)!==0xFFD8) return null;
-  let off=2;
+  let off=2, exifResult=null;
   while(off+4<=buf.byteLength){
     const marker=dv.getUint16(off);
     if((marker&0xFF00)!==0xFF00) break;
     const size=dv.getUint16(off+2);
     if(marker===0xFFE1 && size>8 &&
        dv.getUint32(off+4)===0x45786966 && dv.getUint16(off+8)===0x0000){
-      return parseTIFF(dv,off+10);
+      const r=parseTIFF(dv,off+10);
+      if(r&&(r.lat!=null||r.time)) return r;
+      if(r) exifResult=r;
+    }
+    if(marker===0xFFE1 && size>29){
+      /* XMPにGPSが書かれている写真への対応 */
+      const head=new TextDecoder().decode(new Uint8Array(buf,off+4,29));
+      if(head.startsWith("http://ns.adobe.com/xap/1.0/")){
+        const xmp=new TextDecoder().decode(new Uint8Array(buf,off+4,size-2));
+        const la=xmp.match(/GPSLatitude[\s=>"]+([0-9.]+),([0-9.]+)([NS])/);
+        const lo=xmp.match(/GPSLongitude[\s=>"]+([0-9.]+),([0-9.]+)([EW])/);
+        if(la&&lo){
+          const lat=(+la[1]+ +la[2]/60)*(la[3]==="S"?-1:1);
+          const lon=(+lo[1]+ +lo[2]/60)*(lo[3]==="W"?-1:1);
+          return {...(exifResult||{ele:null,time:null}),lat,lon};
+        }
+      }
     }
     if(marker===0xFFDA) break;
     off+=2+size;
   }
-  return null;
+  return exifResult;
 }
 function parseTIFF(dv,base){
   const le=dv.getUint16(base)===0x4949;
@@ -604,6 +649,7 @@ const settings={
   zoom:14.5, autoZoom:false, pitch:0, pace:"time", duration:30, dwell:"shorten",
   glow:true, remain:"dots", title:"",
   photoCond:"distance", radius:500, photoStyle:"pip", photoSec:3, tzOffsetMin:0,
+  photoIn:"fade", photoOut:"fade", photoAlign:"br",
   hud:true, pins:true, intro:true, graph:"elev",
   outW:1920, outH:1080, fps:30, format:"mp4", bitrateAuto:true, bitrateMbps:12,
 };
@@ -765,7 +811,7 @@ async function prefetchTiles(onProgress){
   const steps=Math.max(20,Math.ceil(settings.duration*2));
   for(let k=0;k<=steps;k++){
     const cam=cameraFor(k/steps,settings.outW,settings.outH,true);
-    for(const t of tilesForCamera(cam,settings.outW,settings.outH)) keys.add(`${t.z}/${t.x}/${t.y}`);
+    for(const t of tilesForCamera(cam,settings.outW,Math.round(settings.outH*((settings.pitch||0)>=1?2.3:1)))) keys.add(`${t.z}/${t.x}/${t.y}`);
   }
   const list=[...keys];
   let done=0,failed=0;
@@ -795,7 +841,9 @@ function tilesForCamera(cam,W,H){
   const c=project(cam.lat,cam.lon,z);
   /* 回転を考慮して四隅の範囲を取る */
   const hw=W/2/scale, hh=H/2/scale;
-  const diag=Math.hypot(hw,hh);
+  /* 斜め表示では遠くまで見えるので、タイルを多めに取る */
+  const extra=(settings.pitch||0)>=1?1+Math.tan(settings.pitch*DEG)*0.9:1;
+  const diag=Math.hypot(hw,hh)*extra;
   const x0=Math.floor((c.x-diag)/256), x1=Math.floor((c.x+diag)/256);
   const y0=Math.floor((c.y-diag)/256), y1=Math.floor((c.y+diag)/256);
   const max=Math.pow(2,z);
@@ -904,7 +952,7 @@ function cameraFor(progress,W,H,exact){
 }
 
 /* ---------- 描画（プレビューと書き出しで共用） ---------- */
-function drawScene(ctx,W,H,progress,sceneOnly){
+function drawScene(ctx,W,H,progress,sceneOnly,centerY){
   const j=state.journey;
   const mapDef=MAP_TYPES[settings.mapType];
   ctx.save();
@@ -923,12 +971,12 @@ function drawScene(ctx,W,H,progress,sceneOnly){
       const c=Math.cos(-cam.heading), s=Math.sin(-cam.heading);
       const rx=dx*c-dy*s, ry=dx*s+dy*c; dx=rx; dy=ry;
     }
-    return {x:W/2+dx,y:H/2+dy};
+    return {x:W/2+dx,y:(centerY??H/2)+dy};
   };
   /* 地図タイル */
   if(settings.mapOn&&settings.mapType!=="none"){
     ctx.save();
-    ctx.translate(W/2,H/2);
+    ctx.translate(W/2,centerY??H/2);
     if(cam.heading) ctx.rotate(-cam.heading);
     ctx.scale(scale,scale);
     ctx.translate(-center.x,-center.y);
@@ -1108,9 +1156,10 @@ function drawFrame(ctx,W,H,progress){
   /* 真上から描いた画を、斜め上から見た画へ透視変換する。
      HUD・写真・タイトルは変換せず上に重ねる。 */
   if(!tiltCanvas) tiltCanvas=document.createElement("canvas");
-  if(tiltCanvas.width!==W||tiltCanvas.height!==H){ tiltCanvas.width=W; tiltCanvas.height=H; }
+  const Hs=Math.round(H*2.3), cy=Math.round(H*1.45);
+  if(tiltCanvas.width!==W||tiltCanvas.height!==Hs){ tiltCanvas.width=W; tiltCanvas.height=Hs; }
   const off=tiltCanvas.getContext("2d");
-  drawScene(off,W,H,progress,true);
+  drawScene(off,W,Hs,progress,true,cy);
   const p=pitch*DEG, c=Math.cos(p), k=Math.tan(p)*0.85;
   const grad=ctx.createLinearGradient(0,0,0,H);
   grad.addColorStop(0,"#1b2c3d"); grad.addColorStop(0.45,"#101b26"); grad.addColorStop(1,"#0a0e13");
@@ -1119,8 +1168,8 @@ function drawFrame(ctx,W,H,progress){
   for(let dy=0;dy<H;dy+=strip){
     const v=(dy+strip/2-H/2)/H;              /* 出力側の中心からの相対位置 */
     const u=v/(c+k*v);                       /* 入力側へ逆変換 */
-    const sy=H/2+u*H;
-    if(sy<-strip||sy>H) continue;
+    const sy=cy+u*H;
+    if(sy<-strip||sy>Hs) continue;
     const scaleX=1/(1-k*u);
     const srcH=Math.max(1,strip*(c+k*v)*(c+k*v)/c);
     ctx.drawImage(tiltCanvas,0,sy-srcH/2,W,srcH,
@@ -1221,45 +1270,100 @@ function subtitleText(){
   if(state.photos.length) parts.push(`写真${state.photos.length}枚`);
   return parts.join(" ・ ");
 }
-function drawPhotoOverlay(ctx,W,H,progress,unit,cur){
-  let active=null,alpha=0;
-  for(const photo of state.photos){
-    const tr=state.photoTriggers.get(photo.id);
-    if(!tr||progress<tr.start||progress>tr.end) continue;
-    const span=Math.max(0.0001,tr.end-tr.start);
-    const fade=Math.min(0.35/settings.duration,span/3);
-    alpha=clamp(Math.min((progress-tr.start)/fade,(tr.end-progress)/fade,1),0,1);
-    active=photo; break;
+function pinScreenPos(photo,W,H,progress){
+  const pos=photoPos(photo);
+  if(!pos||!state.journey) return null;
+  const cam=cameraFor(progress,W,H,true);
+  const mapDef=MAP_TYPES[settings.mapType];
+  const z=clamp(Math.round(cam.zoom),2,mapDef.maxZoom);
+  const scale=Math.pow(2,cam.zoom-z);
+  const center=project(cam.lat,cam.lon,z), p=project(pos.lat,pos.lon,z);
+  let dx=(p.x-center.x)*scale, dy=(p.y-center.y)*scale;
+  if(cam.heading){
+    const c=Math.cos(-cam.heading), sn=Math.sin(-cam.heading);
+    const rx=dx*c-dy*sn, ry=dx*sn+dy*c; dx=rx; dy=ry;
   }
-  if(!active||alpha<=0) return;
+  let x=W/2+dx, y=H/2+dy;
+  const pitch=settings.pitch||0;
+  if(pitch>=1){
+    const pr=pitch*DEG, c=Math.cos(pr), k=Math.tan(pr)*0.85;
+    const u=dy/H, v=u*c/(1-k*u), scaleX=1/(1-k*u);
+    x=W/2+dx*scaleX; y=H/2+v*H;
+  }
+  return {x,y};
+}
+function drawPhotoOverlay(ctx,W,H,progress,unit,cur){
+  let active=null,tr=null;
+  for(const photo of state.photos){
+    const t=state.photoTriggers.get(photo.id);
+    if(!t||progress<t.start||progress>t.end) continue;
+    active=photo; tr=t; break;
+  }
+  if(!active) return;
   const img=active.bitmap||active.img;
   if(!img) return;
   const iw=img.width||img.naturalWidth, ih=img.height||img.naturalHeight;
   if(!iw||!ih) return;
+  const spanSec=Math.max(0.1,(tr.end-tr.start)*settings.duration);
+  const tIn=(progress-tr.start)*settings.duration;
+  const tOut=(tr.end-progress)*settings.duration;
+  const anim=Math.min(0.45,spanSec/3);
+  const ease=(x)=>1-Math.pow(1-clamp(x,0,1),3);
+  let alpha=1, scaleAnim=1, origin=null;
+  const pin=pinScreenPos(active,W,H,progress);
+  if(tIn<anim){
+    const k=ease(tIn/anim);
+    if(settings.photoIn==="fade") alpha=k;
+    else if(settings.photoIn==="zoomCenter") scaleAnim=0.05+0.95*k;
+    else if(settings.photoIn==="zoomPin"){ scaleAnim=0.02+0.98*k; origin=pin; }
+  }
+  if(tOut<anim){
+    const k=ease(tOut/anim);
+    if(settings.photoOut==="fade") alpha=Math.min(alpha,k);
+    else if(settings.photoOut==="shrinkCenter") scaleAnim=Math.min(scaleAnim,0.05+0.95*k);
+    else if(settings.photoOut==="shrinkPin"){
+      scaleAnim=Math.min(scaleAnim,0.02+0.98*k); origin=pin;
+    }
+  }
+  if(alpha<=0||scaleAnim<=0.01) return;
+  /* 大きさと揃え方から枠を決める */
+  const margin=16*unit;
+  let bw,bh;
+  if(settings.photoStyle==="full"){ bw=W; bh=H; }
+  else{
+    bw=settings.photoStyle==="large"?Math.min(W*0.62,760*unit):Math.min(W*0.32,360*unit);
+    bh=bw*ih/iw;
+    const maxH=H*(settings.photoStyle==="large"?0.78:0.62);
+    if(bh>maxH){ bh=maxH; bw=bh*iw/ih; }
+  }
+  let bx,by;
+  if(settings.photoStyle==="full"){ bx=0; by=0; }
+  else if(settings.photoAlign==="pin"&&pin){
+    bx=clamp(pin.x-bw/2,margin,Math.max(margin,W-bw-margin));
+    by=clamp(pin.y-bh/2,margin,Math.max(margin,H-bh-margin-24*unit));
+  }else{
+    const a=settings.photoAlign||"br";
+    bx=a[1]==="l"?margin:a[1]==="c"?(W-bw)/2:W-bw-margin;
+    by=a[0]==="t"?margin:a[0]==="m"?(H-bh)/2:H-bh-margin-24*unit;
+  }
+  const box={x:bx,y:by,w:bw,h:bh};
   ctx.save();
   ctx.globalAlpha=alpha;
-  let box;
-  if(settings.photoStyle==="full"){
-    box={x:0,y:0,w:W,h:H};
-  }else if(settings.photoStyle==="large"){
-    const w=W*0.52, h=w*ih/iw;
-    box={x:W-w-18*unit,y:H-Math.min(h,H*0.72)-18*unit,w,h:Math.min(h,H*0.72)};
-  }else{
-    const w=Math.min(W*0.30,340*unit), h=w*ih/iw;
-    box={x:W-w-16*unit,y:H-h-16*unit-26*unit,w,h};
+  if(scaleAnim<1){
+    const ox=origin?origin.x:box.x+box.w/2;
+    const oy=origin?origin.y:box.y+box.h/2;
+    ctx.translate(ox,oy); ctx.scale(scaleAnim,scaleAnim); ctx.translate(-ox,-oy);
   }
-  /* 写真を枠いっぱいに（cover） */
   ctx.save();
   roundRect(ctx,box.x,box.y,box.w,box.h,settings.photoStyle==="full"?0:11*unit);
   ctx.clip();
-  const s=Math.max(box.w/iw,box.h/ih);
-  ctx.drawImage(img,box.x+(box.w-iw*s)/2,box.y+(box.h-ih*s)/2,iw*s,ih*s);
+  const sc=Math.max(box.w/iw,box.h/ih);
+  ctx.drawImage(img,box.x+(box.w-iw*sc)/2,box.y+(box.h-ih*sc)/2,iw*sc,ih*sc);
   ctx.restore();
   if(settings.photoStyle!=="full"){
     ctx.strokeStyle="rgba(255,255,255,0.9)"; ctx.lineWidth=2*unit;
     roundRect(ctx,box.x,box.y,box.w,box.h,11*unit); ctx.stroke();
   }
-  /* キャプション */
   const pos=photoPos(active);
   const capParts=[];
   if(active.time) capParts.push(fmtClock(active.time+settings.tzOffsetMin*60000));
@@ -1645,10 +1749,12 @@ function aspectWH(){
   const [a,b]=settings.aspect.split(":").map(Number);
   return a/b;
 }
+let previewScale=1;
 function fitPreview(){
   const stage=$("#stage"), frame=$("#frame"), canvas=$("#preview");
   const ratio=aspectWH();
-  const availW=stage.clientWidth||600;
+  const portrait=window.matchMedia("(max-width:900px) and (orientation:portrait)").matches;
+  const availW=(stage.clientWidth||600)*(portrait?previewScale:1);
   const centerH=$("#center").clientHeight||600;
   const availH=Math.max(220,centerH-120);
   let w=availW, h=w/ratio;
@@ -1830,6 +1936,18 @@ function wireUI(){
   segWire("#remainSeg","remain",v=>{ settings.remain=v; refresh(false); });
   segWire("#photoCondSeg","cond",v=>{ settings.photoCond=v; refresh(false); });
   segWire("#photoStyleSeg","style",v=>{ settings.photoStyle=v; refresh(false); });
+  const syncPhotoSegs=()=>{
+    segSet("#photoInSeg","in",settings.photoIn); segSet("#photoInSeg2","in",settings.photoIn);
+    segSet("#photoOutSeg","out",settings.photoOut); segSet("#photoOutSeg2","out",settings.photoOut);
+    segSet("#photoAlignSeg","align",settings.photoAlign);
+    segSet("#photoAlignPinSeg","align",settings.photoAlign);
+  };
+  segWire("#photoInSeg","in",v=>{ settings.photoIn=v; syncPhotoSegs(); refresh(false); });
+  segWire("#photoInSeg2","in",v=>{ settings.photoIn=v; syncPhotoSegs(); refresh(false); });
+  segWire("#photoOutSeg","out",v=>{ settings.photoOut=v; syncPhotoSegs(); refresh(false); });
+  segWire("#photoOutSeg2","out",v=>{ settings.photoOut=v; syncPhotoSegs(); refresh(false); });
+  segWire("#photoAlignSeg","align",v=>{ settings.photoAlign=v; syncPhotoSegs(); refresh(false); });
+  segWire("#photoAlignPinSeg","align",v=>{ settings.photoAlign=v; syncPhotoSegs(); refresh(false); });
   segWire("#graphSeg","graph",v=>{ settings.graph=v; drawGraph(); saveSettings(); });
   segWire("#fpsSeg","fps",v=>{ settings.fps=Number(v); refresh(false); });
   segWire("#formatSeg","format",v=>{ settings.format=v; refresh(false); });
@@ -1897,6 +2015,16 @@ function wireUI(){
   $("#exportBtn").onclick=runExport;
   $("#exportCancel").onclick=()=>{ state.exportCancel=true; };
   window.addEventListener("resize",fitPreview);
+  /* 下へスクロールするほどプレビューを縮める（最大時の半分まで） */
+  let scrollTick=false;
+  window.addEventListener("scroll",()=>{
+    if(scrollTick) return; scrollTick=true;
+    requestAnimationFrame(()=>{
+      scrollTick=false;
+      const next=clamp(1-window.scrollY/700,0.5,1);
+      if(Math.abs(next-previewScale)>0.01){ previewScale=next; fitPreview(); }
+    });
+  },{passive:true});
 }
 function setMobileTab(tab){
   document.body.dataset.mtab=tab;
@@ -1916,6 +2044,10 @@ function applySettingsToUI(){
   segSet("#remainSeg","remain",settings.remain);
   segSet("#photoCondSeg","cond",settings.photoCond);
   segSet("#photoStyleSeg","style",settings.photoStyle);
+  segSet("#photoInSeg","in",settings.photoIn); segSet("#photoInSeg2","in",settings.photoIn);
+  segSet("#photoOutSeg","out",settings.photoOut); segSet("#photoOutSeg2","out",settings.photoOut);
+  segSet("#photoAlignSeg","align",settings.photoAlign);
+  segSet("#photoAlignPinSeg","align",settings.photoAlign);
   segSet("#graphSeg","graph",settings.graph);
   segSet("#fpsSeg","fps",settings.fps);
   segSet("#formatSeg","format",settings.format);

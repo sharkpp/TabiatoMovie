@@ -148,7 +148,7 @@ select.textin{flex:none}
 </head>
 <body data-mtab="files">
 <header>
-  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.7</small></span>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.8</small></span>
   <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
   <span class="spacer"></span>
   <span class="saved">ファイルはこの端末の中だけで処理されます</span>
@@ -1431,7 +1431,7 @@ function drawPhotoOverlay(ctx,W,H,progress,unit,cur){
 }
 
 /* ---------- MP4 muxer（H.264 / avcC） ---------- */
-function muxMP4(samples,W,H,fps,avcC,meta){
+function muxMP4(samples,W,H,fps,avcC,meta,audio){
   /* samples: [{data:Uint8Array(AVCC形式), key:boolean}] */
   const enc=new TextEncoder();
   const box=(type,...parts)=>{
@@ -1449,13 +1449,13 @@ function muxMP4(samples,W,H,fps,avcC,meta){
   const timescale=90000, delta=Math.round(timescale/fps);
   const duration=samples.length*delta;
   const ftyp=box("ftyp",enc.encode("isom"),u32s(0x200),enc.encode("isomiso2avc1mp41"));
-  const buildMoov=(mdatDataOffset)=>{
+  const buildMoov=(mdatDataOffset,audioOffset)=>{
     const macTime=meta&&meta.creation
       ? Math.max(0,Math.floor(Date.parse(meta.creation)/1000)+2082844800) : 0;
     const mvhd=box("mvhd",u32s(0,macTime,macTime,timescale,duration),u32s(0x00010000),
       u16s(0x0100,0),u32s(0,0),
       u32s(0x00010000,0,0,0,0x00010000,0,0,0,0x40000000),
-      zeros(24),u32s(2));
+      zeros(24),u32s(audio?3:2));
     const tkhd=box("tkhd",u32s(0x00000007,macTime,macTime,1,0,duration),u32s(0,0),
       u16s(0,0,0,0),
       u32s(0x00010000,0,0,0,0x00010000,0,0,0,0x40000000),
@@ -1499,6 +1499,38 @@ function muxMP4(samples,W,H,fps,avcC,meta){
     const minf=box("minf",vmhd,dinf,stbl);
     const mdia=box("mdia",mdhd,hdlr,minf);
     const trak=box("trak",tkhd,mdia);
+    let audioTrak=null;
+    if(audio&&audio.samples.length){
+      const sr=audio.sampleRate, aDur=audio.samples.length*1024;
+      const aTkhd=box("tkhd",u32s(0x00000007,macTime,macTime,2,0,
+        Math.round(aDur/sr*timescale)),u32s(0,0),u16s(0,0,0x0100,0),
+        u32s(0x00010000,0,0,0,0x00010000,0,0,0,0x40000000),u32s(0,0));
+      const aMdhd=box("mdhd",u32s(0,macTime,macTime,sr,aDur),u16s(0x55c4,0));
+      const aHdlr=box("hdlr",u32s(0),enc.encode("soun"),u32s(0,0,0),enc.encode("SoundHandler\0"));
+      const smhd=box("smhd",u32s(0),u16s(0,0));
+      const asc=audio.asc;
+      const esdsBody=new Uint8Array([
+        0,0,0,0,
+        0x03, 22+asc.length, 0,2, 0,
+        0x04, 15+asc.length, 0x40,0x15, 0,0,0,
+        0,1,0xf4,0x00, 0,1,0xf4,0x00,
+        0x05, asc.length, ...asc,
+        0x06, 1, 0x02,
+      ]);
+      const esds=box("esds",esdsBody);
+      const mp4a=box("mp4a",zeros(6),u16s(1),zeros(8),
+        u16s(audio.channels,16),u16s(0,0),u32s(sr<<16),esds);
+      const aStsd=box("stsd",u32s(0,1),mp4a);
+      const aStts=box("stts",u32s(0,1,audio.samples.length,1024));
+      const aStsc=box("stsc",u32s(0,1,1,audio.samples.length,1));
+      const aStsz=box("stsz",u32s(0,0,audio.samples.length,
+        ...audio.samples.map(x=>x.data.byteLength)));
+      const aStco=box("stco",u32s(0,1,audioOffset));
+      const aStbl=box("stbl",aStsd,aStts,aStsc,aStsz,aStco);
+      const aMinf=box("minf",smhd,dinf,aStbl);
+      const aMdia=box("mdia",aMdhd,aHdlr,aMinf);
+      audioTrak=box("trak",aTkhd,aMdia);
+    }
     let metaBox=null;
     if(meta&&(meta.title||meta.lat!=null)){
       const dataAtom=(text)=>box("data",u32s(1,0),enc.encode(text));
@@ -1516,14 +1548,16 @@ function muxMP4(samples,W,H,fps,avcC,meta){
       const hdlr2=box("hdlr",u32s(0,0),enc.encode("mdir"),enc.encode("appl"),u32s(0,0),zeros(1));
       metaBox=box("meta",u32s(0),hdlr2,...(keys?[keys]:[]),box("ilst",...items));
     }
-    return box("moov",mvhd,trak,...(metaBox?[metaBox]:[]));
+    return box("moov",mvhd,trak,...(audioTrak?[audioTrak]:[]),...(metaBox?[metaBox]:[]));
   };
   /* moovサイズはオフセット値に依らないので一度測る */
-  const moovSize=buildMoov(0).byteLength;
+  const moovSize=buildMoov(0,0).byteLength;
   const mdatHeader=8;
-  const moov=buildMoov(ftyp.byteLength+moovSize+mdatHeader);
-  let mdatSize=mdatHeader;
-  for(const s of samples) mdatSize+=s.data.byteLength;
+  const videoBytes=samples.reduce((a,x)=>a+x.data.byteLength,0);
+  const moov=buildMoov(ftyp.byteLength+moovSize+mdatHeader,
+    ftyp.byteLength+moovSize+mdatHeader+videoBytes);
+  let mdatSize=mdatHeader+videoBytes;
+  if(audio) for(const s of audio.samples) mdatSize+=s.data.byteLength;
   const out=new Uint8Array(ftyp.byteLength+moov.byteLength+mdatSize);
   const dv=new DataView(out.buffer);
   let o=0;
@@ -1531,6 +1565,7 @@ function muxMP4(samples,W,H,fps,avcC,meta){
   out.set(moov,o); o+=moov.byteLength;
   dv.setUint32(o,mdatSize); out.set(enc.encode("mdat"),o+4); o+=8;
   for(const s of samples){ out.set(s.data,o); o+=s.data.byteLength; }
+  if(audio) for(const s of audio.samples){ out.set(s.data,o); o+=s.data.byteLength; }
   return out;
 }
 function codecStringFor(W,H,fps){
@@ -1555,6 +1590,42 @@ function webmSupport(){
     if(MediaRecorder.isTypeSupported(t)) return {ok:true,mime:t};
   }
   return {ok:false,reason:"WebMの録画に対応していません"};
+}
+async function encodeSilenceAAC(durationSec){
+  /* 音声トラックがないMP4を再生できない環境（Googleフォト等）向けに
+     無音のAACトラックを作る。非対応環境ではnull（映像のみ）。 */
+  if(typeof AudioEncoder==="undefined"||typeof AudioData==="undefined") return null;
+  const sampleRate=48000, channels=2;
+  try{
+    const sup=await AudioEncoder.isConfigSupported({
+      codec:"mp4a.40.2",sampleRate,numberOfChannels:channels,bitrate:128000});
+    if(!sup.supported) return null;
+  }catch(e){ return null; }
+  const samples=[]; let asc=null, encErr=null;
+  const encoder=new AudioEncoder({
+    output:(chunk,meta)=>{
+      if(meta&&meta.decoderConfig&&meta.decoderConfig.description&&!asc)
+        asc=new Uint8Array(meta.decoderConfig.description);
+      const data=new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      samples.push({data});
+    },
+    error:(e)=>{ encErr=e; },
+  });
+  try{
+    encoder.configure({codec:"mp4a.40.2",sampleRate,numberOfChannels:channels,bitrate:128000});
+    const totalFrames=Math.ceil(durationSec*sampleRate/1024);
+    const silence=new Float32Array(1024*channels);
+    for(let i=0;i<totalFrames;i++){
+      const ad=new AudioData({format:"f32-planar",sampleRate,
+        numberOfFrames:1024,numberOfChannels:channels,
+        timestamp:Math.round(i*1024*1e6/sampleRate),data:silence});
+      encoder.encode(ad); ad.close();
+    }
+    await encoder.flush(); encoder.close();
+  }catch(e){ return null; }
+  if(encErr||!samples.length||!asc) return null;
+  return {samples,sampleRate,channels,asc};
 }
 async function exportMP4(onProgress){
   const W=settings.outW,H=settings.outH,fps=settings.fps;
@@ -1586,7 +1657,7 @@ async function exportMP4(onProgress){
     encoder.encode(frame,{keyFrame:i%(fps*2)===0});
     frame.close();
     if(encoder.encodeQueueSize>8) await new Promise(r=>setTimeout(r,10));
-    if(i%5===0){ onProgress(i,total); await new Promise(r=>setTimeout(r,0)); }
+    onProgress(i,total); if(i%5===0) await new Promise(r=>setTimeout(r,0));
   }
   await encoder.flush();
   encoder.close();
@@ -1595,12 +1666,13 @@ async function exportMP4(onProgress){
   if(samples.length!==total) throw new Error(`フレーム数が合いません（${samples.length}/${total}）`);
   onProgress(total,total);
   const j=state.journey, start=j&&j.points[0];
+  const audio=await encodeSilenceAAC(settings.duration);
   const bytes=muxMP4(samples,W,H,fps,avcC,{
     title:settings.title||defaultTitle(),
     lat:settings.geoMeta&&start?start.lat:null,
     lon:settings.geoMeta&&start?start.lon:null,
     creation:j&&j.t0?new Date(j.t0).toISOString().replace(/\.\d{3}Z$/,"Z"):null,
-  });
+  },audio);
   return new Blob([bytes],{type:"video/mp4"});
 }
 async function exportWebM(onProgress){
@@ -1621,7 +1693,7 @@ async function exportWebM(onProgress){
   for(let i=0;i<total;i++){
     if(state.exportCancel){ rec.stop(); await stopped; throw new Error("中止しました"); }
     drawFrame(ctx,W,H,total===1?0:i/(total-1));
-    if(i%5===0) onProgress(i,total);
+    onProgress(i,total);
     const target=t0+(i+1)*1000/fps;
     const wait=target-performance.now();
     if(wait>0) await new Promise(r=>setTimeout(r,wait));

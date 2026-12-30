@@ -149,7 +149,7 @@ select.textin{flex:none}
 </head>
 <body data-mtab="files">
 <header>
-  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.11</small></span>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.12</small></span>
   <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
   <span class="spacer"></span>
   <span class="saved">ファイルはこの端末の中だけで処理されます</span>
@@ -1548,7 +1548,8 @@ function muxMP4(samples,W,H,fps,avcC,meta,audio){
         items.push(box(new Uint8Array([0xa9,0x78,0x79,0x7a]),dataAtom(iso)));
       }
       const hdlr2=box("hdlr",u32s(0,0),enc.encode("mdir"),enc.encode("appl"),u32s(0,0),zeros(1));
-      metaBox=box("meta",u32s(0),hdlr2,...(keys?[keys]:[]),box("ilst",...items));
+      /* LINEはmoov/meta直下だとサムネイル生成に失敗するためudtaで包む */
+      metaBox=box("udta",box("meta",u32s(0),hdlr2,...(keys?[keys]:[]),box("ilst",...items)));
     }
     return box("moov",mvhd,trak,...(audioTrak?[audioTrak]:[]),...(metaBox?[metaBox]:[]));
   };

@@ -103,8 +103,7 @@ select.textin{flex:none}
 .tabs a{flex:1;text-align:center;padding:7px 0;font-size:12.5px;white-space:nowrap;color:var(--muted);border-radius:8px;background:var(--panel2);text-decoration:none}
 .tabs a:hover{color:var(--text)}
 .tabs a.on{color:var(--text);background:var(--accent,#2f6fed);color:#fff}
-.tabpage{display:none}
-.tabpage.on{display:block}
+.tabpage{display:block}
 .progress{height:8px;border-radius:4px;background:var(--line);margin-top:12px;overflow:hidden;display:none}
 .progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent2),var(--accent))}
 .bigbtn{width:100%;justify-content:center;padding:12px;font-size:15px;border-radius:11px;margin-top:12px}
@@ -126,7 +125,9 @@ select.textin{flex:none}
   #center{order:1;padding:10px 12px 6px;justify-content:flex-start;
     position:sticky;top:0;z-index:30}
   #left,#right{order:2;width:auto;border:none;border-top:1px solid var(--line);overflow:visible;display:none;padding-bottom:96px}
-  body[data-mtab="files"] #left,body[data-mtab="settings"] #right{display:block}
+  body[data-mtab="files"] #left,body[data-mtab="settings"] #right,body[data-mtab="export"] #right{display:block}
+  body[data-mtab="settings"] .tabpage[data-page="secExport"]{display:none}
+  body[data-mtab="export"] .tabpage:not([data-page="secExport"]){display:none}
   #tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;background:#161b22;border-top:1px solid var(--line);
     padding:8px 4px calc(10px + env(safe-area-inset-bottom));z-index:40}
   #tabbar button{flex:1;background:none;border:none;color:var(--muted);font-size:11.5px;padding:2px 0}
@@ -148,7 +149,7 @@ select.textin{flex:none}
 </head>
 <body data-mtab="files">
 <header>
-  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.8</small></span>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.9</small></span>
   <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
   <span class="spacer"></span>
   <span class="saved">ファイルはこの端末の中だけで処理されます</span>
@@ -213,9 +214,6 @@ select.textin{flex:none}
   </div>
 
   <aside class="panel" id="right">
-    <nav class="tabs">
-      <a href="#secMap">地図</a><a href="#secMove">動き</a><a href="#secPhoto">写真</a><a href="#secView">表示</a><a href="#secExport">書き出し</a>
-    </nav>
 
     <div class="tabpage" data-page="secMap">
     <h2 id="secMap">地図</h2>
@@ -2163,17 +2161,6 @@ function wireUI(){
     drawPreview(); saveSettings();
   });
   $("#fileNameIn").addEventListener("input",()=>{ fileNameManual=true; });
-  const selectSection=(id)=>{
-    document.querySelectorAll(".tabpage").forEach(pg=>
-      pg.classList.toggle("on",pg.dataset.page===id));
-    document.querySelectorAll(".tabs a").forEach(a=>
-      a.classList.toggle("on",a.getAttribute("href")==="#"+id));
-  };
-  window.__selectSection=selectSection;
-  document.querySelectorAll(".tabs a").forEach(a=>a.onclick=(e)=>{
-    e.preventDefault(); selectSection(a.getAttribute("href").slice(1));
-  });
-  selectSection("secMap");
   const geoBtn=$("#geoMetaOn");
   const syncGeo=()=>geoBtn.classList.toggle("off",!settings.geoMeta);
   geoBtn.onclick=()=>{ settings.geoMeta=!settings.geoMeta; syncGeo(); saveSettings(); };
@@ -2202,16 +2189,13 @@ function wireUI(){
   });
   $("#gotoExport").onclick=()=>{
     if(window.matchMedia("(max-width:900px) and (orientation:portrait)").matches){
-      setMobileTab("settings");
+      setMobileTab("export");
+    }else{
+      $("#secExport").scrollIntoView({behavior:"smooth",block:"start"});
     }
-    window.__selectSection("secExport");
   };
   document.querySelectorAll("#tabbar button").forEach(b=>{
-    b.onclick=()=>{
-      if(b.dataset.mtab==="export"){ setMobileTab("settings");
-        window.__selectSection("secExport"); }
-      else setMobileTab(b.dataset.mtab);
-    };
+    b.onclick=()=>setMobileTab(b.dataset.mtab);
   });
   $("#photoClearBtn").onclick=()=>{
     if(!state.photos.length) return;

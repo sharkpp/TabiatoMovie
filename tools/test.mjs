@@ -343,11 +343,9 @@ try {
       { title: "test", lat: 35.005, lon: 135.765, creation: "2026-12-30T05:00:00Z" });
     const text = new TextDecoder("latin1").decode(bytes);
     return { afterAdd, afterTitle, afterManual,
-      tabs: (() => { window.__selectSection("secExport");
-        const pg = document.querySelector('[data-page="secExport"]');
-        return pg.classList.contains("on")
-          && !!pg.querySelector("#fileNameIn") && !!pg.querySelector("#geoMetaOn")
-          && !document.querySelector("#exportTabs"); })(),
+      tabs: (() => { const pg = document.querySelector('[data-page="secExport"]');
+        return !!pg.querySelector("#fileNameIn") && !!pg.querySelector("#geoMetaOn")
+          && !document.querySelector(".tabs") && !document.querySelector("#exportTabs"); })(),
       geo: text.includes("+35.005000+135.765000/"),
       isoKey: text.includes("com.apple.quicktime.location.ISO6709") };
   });
@@ -355,7 +353,7 @@ try {
   check("track add retitles + filename", v36.afterAdd.title === "my-ride" && v36.afterAdd.file === "my-ride");
   check("title change updates filename", v36.afterTitle === "鴨川ライド");
   check("manual filename kept", v36.afterManual === "custom-name");
-  check("section tabs, export page whole", v36.tabs);
+  check("no inner tabs, export section whole", v36.tabs);
   check("MP4 location metadata", v36.geo && v36.isoKey);
 
   if (process.argv.includes("shots")) {

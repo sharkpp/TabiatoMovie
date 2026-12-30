@@ -149,7 +149,7 @@ select.textin{flex:none}
 </head>
 <body data-mtab="files">
 <header>
-  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.9</small></span>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.10</small></span>
   <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
   <span class="spacer"></span>
   <span class="saved">ファイルはこの端末の中だけで処理されます</span>
@@ -1459,14 +1459,15 @@ function muxMP4(samples,W,H,fps,avcC,meta,audio){
       u32s(0x00010000,0,0,0,0x00010000,0,0,0,0x40000000),
       u32s(W<<16,H<<16));
     const mdhd=box("mdhd",u32s(0,macTime,macTime,timescale,duration),u16s(0x55c4,0));
-    const hdlr=box("hdlr",u32s(0),enc.encode("vide"),u32s(0,0,0),enc.encode("VideoHandler\0"));
+    const hdlr=box("hdlr",u32s(0,0),enc.encode("vide"),u32s(0,0,0),enc.encode("VideoHandler\0"));
     const vmhd=box("vmhd",u32s(1),u16s(0,0,0,0));
     const url=box("url ",u32s(1));
     const dref=box("dref",u32s(0,1),url);
     const dinf=box("dinf",dref);
     const avcCBox=box("avcC",avcC);
     const avc1=box("avc1",zeros(6),u16s(1),u16s(0,0),u32s(0,0,0),u16s(W,H),
-      u32s(0x00480000,0x00480000),u32s(0),u16s(1),zeros(32),u16s(0x0018),u16s(0xffff),avcCBox);
+      u32s(0x00480000,0x00480000),u32s(0),u16s(1),zeros(32),u16s(0x0018),u16s(0xffff),avcCBox,
+      box("colr",enc.encode("nclx"),u16s(1,13,1),new Uint8Array([0x80])));
     const stsd=box("stsd",u32s(0,1),avc1);
     const stts=box("stts",u32s(0,1,samples.length,delta));
     /* Bフレームで出力順（デコード順）と表示順が違う場合に備え、
@@ -1504,7 +1505,7 @@ function muxMP4(samples,W,H,fps,avcC,meta,audio){
         Math.round(aDur/sr*timescale)),u32s(0,0),u16s(0,0,0x0100,0),
         u32s(0x00010000,0,0,0,0x00010000,0,0,0,0x40000000),u32s(0,0));
       const aMdhd=box("mdhd",u32s(0,macTime,macTime,sr,aDur),u16s(0x55c4,0));
-      const aHdlr=box("hdlr",u32s(0),enc.encode("soun"),u32s(0,0,0),enc.encode("SoundHandler\0"));
+      const aHdlr=box("hdlr",u32s(0,0),enc.encode("soun"),u32s(0,0,0),enc.encode("SoundHandler\0"));
       const smhd=box("smhd",u32s(0),u16s(0,0));
       const asc=audio.asc;
       const esdsBody=new Uint8Array([

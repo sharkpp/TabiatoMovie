@@ -104,6 +104,12 @@ select.textin{flex:none}
 .tabs a:hover{color:var(--text)}
 .tabs a.on{color:var(--text);background:var(--accent,#2f6fed);color:#fff}
 .tabpage{display:block}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:100;padding:20px}
+.modal.open{display:flex}
+.modal .card{background:var(--panel);color:var(--text);border-radius:14px;padding:20px;width:min(420px,100%);box-shadow:0 12px 40px rgba(0,0,0,.4)}
+.modal h3{margin:0 0 8px;font-size:16px}
+.modal .progress{display:block}
+.modal .times{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-top:8px;font-variant-numeric:tabular-nums}
 .progress{height:8px;border-radius:4px;background:var(--line);margin-top:12px;overflow:hidden;display:none}
 .progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent2),var(--accent))}
 .bigbtn{width:100%;justify-content:center;padding:12px;font-size:15px;border-radius:11px;margin-top:12px}
@@ -149,7 +155,7 @@ select.textin{flex:none}
 </head>
 <body data-mtab="files">
 <header>
-  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.12</small></span>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.13</small></span>
   <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
   <span class="spacer"></span>
   <span class="saved">ファイルはこの端末の中だけで処理されます</span>
@@ -342,8 +348,6 @@ select.textin{flex:none}
     <p class="note">タイトルと撮影日（トラックの開始時刻）も動画のメタ情報に入ります。位置情報は出発地点の座標です。</p>
     <p class="note" id="exportNote"></p>
     <button class="btn primary bigbtn" id="exportBtn" disabled>書き出し開始</button>
-    <button class="btn bigbtn" id="exportCancel" style="display:none">中止する</button>
-    <div class="progress" id="exportProgress"><i></i></div>
     <p class="note" id="exportStatus"></p>
     <div id="exportResult">
       <video id="resultVideo" controls playsinline></video>
@@ -365,6 +369,15 @@ select.textin{flex:none}
   <button data-mtab="export"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16"/></svg>書き出し</button>
 </nav>
 <div class="toast" id="toast"></div>
+<div class="modal" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
+  <div class="card">
+    <h3 id="exportModalTitle">書き出し中</h3>
+    <p class="note" id="exportModalStatus">準備しています…</p>
+    <div class="progress" id="exportProgress"><i></i></div>
+    <div class="times"><span id="exportElapsed">経過 0:00</span><span id="exportEta"></span></div>
+    <button class="btn bigbtn" id="exportCancel" style="margin-top:14px">中止する</button>
+  </div>
+</div>
 <script>
 "use strict";
 /* たびあとムービー（仮称） v0.3.5 — Phase 0
@@ -1649,8 +1662,11 @@ async function exportMP4(onProgress){
     },
     error:(e)=>{ encodeError=e; },
   });
-  encoder.configure({codec:sup.codec,width:W,height:H,bitrate,framerate:fps,
-    avc:{format:"avc"},latencyMode:"quality"});
+  const encCfg={codec:sup.codec,width:W,height:H,bitrate,framerate:fps,
+    avc:{format:"avc"},latencyMode:"realtime",hardwareAcceleration:"prefer-hardware"};
+  const hwSup=await VideoEncoder.isConfigSupported(encCfg).catch(()=>null);
+  if(!hwSup||!hwSup.supported) delete encCfg.hardwareAcceleration;
+  encoder.configure(encCfg);
   const total=Math.max(1,Math.round(settings.duration*fps));
   for(let i=0;i<total;i++){
     if(state.exportCancel) { try{encoder.close();}catch(e){} throw new Error("中止しました"); }
@@ -1659,8 +1675,9 @@ async function exportMP4(onProgress){
     const frame=new VideoFrame(canvas,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});
     encoder.encode(frame,{keyFrame:i%(fps*2)===0});
     frame.close();
-    if(encoder.encodeQueueSize>8) await new Promise(r=>setTimeout(r,10));
-    onProgress(i,total); if(i%5===0) await new Promise(r=>setTimeout(r,0));
+    if(encoder.encodeQueueSize>12)
+      await new Promise(r=>encoder.addEventListener("dequeue",r,{once:true}));
+    onProgress(i,total);
   }
   await encoder.flush();
   encoder.close();
@@ -2260,21 +2277,42 @@ async function runExport(){
   state.exporting=true; state.exportCancel=false;
   setPlaying(false);
   const btn=$("#exportBtn"), cancel=$("#exportCancel"),
-        bar=$("#exportProgress"), fill=bar.querySelector("i"), status=$("#exportStatus");
-  btn.disabled=true; cancel.style.display="block"; bar.style.display="block";
+        bar=$("#exportProgress"), fill=bar.querySelector("i"), status=$("#exportStatus"),
+        modal=$("#exportModal"), mStatus=$("#exportModalStatus"),
+        elapsedEl=$("#exportElapsed"), etaEl=$("#exportEta");
+  btn.disabled=true; modal.classList.add("open");
   fill.style.width="0%";
+  const t0=performance.now();
+  const fmtT=(sec)=>`${Math.floor(sec/60)}:${String(Math.floor(sec%60)).padStart(2,"0")}`;
+  let lastUi=0;
+  const tickTimes=(frac)=>{
+    const now=performance.now();
+    if(now-lastUi<200&&frac<1) return;
+    lastUi=now;
+    const el=(now-t0)/1000;
+    elapsedEl.textContent=`経過 ${fmtT(el)}`;
+    etaEl.textContent=frac>0.02&&frac<1?`残り約 ${fmtT(el*(1-frac)/frac)}`:"";
+  };
+  const timer=setInterval(()=>tickTimes(lastFrac),250);
+  let lastFrac=0;
   $("#exportResult").style.display="none";
   try{
-    status.textContent="地図タイルを読み込んでいます…";
+    mStatus.textContent="地図タイルを読み込んでいます…";
     const pre=await prefetchTiles((done,total,failed)=>{
-      fill.style.width=`${Math.round(done/Math.max(1,total)*20)}%`;
-      status.textContent=`地図タイル ${done}/${total}${failed?`（${failed}枚読めませんでした）`:""}`;
+      lastFrac=done/Math.max(1,total)*0.2;
+      fill.style.width=`${Math.round(lastFrac*100)}%`;
+      mStatus.textContent=`地図タイル ${done}/${total}${failed?`（${failed}枚読めませんでした）`:""}`;
+      tickTimes(lastFrac);
     });
     if(state.exportCancel) throw new Error("中止しました");
     if(pre.failed) toast(`地図タイル${pre.failed}枚が読めませんでした。その部分は背景色になります`);
     const onProgress=(i,total)=>{
-      fill.style.width=`${20+Math.round(i/total*80)}%`;
-      status.textContent=`書き出し中 ${i}/${total} フレーム`;
+      lastFrac=0.2+i/total*0.8;
+      fill.style.width=`${Math.round(lastFrac*100)}%`;
+      if(performance.now()-lastUi>=200||i>=total){
+        mStatus.textContent=`書き出し中 ${i}/${total} フレーム`;
+        tickTimes(lastFrac);
+      }
     };
     const blob=settings.format==="mp4"?await exportMP4(onProgress):await exportWebM(onProgress);
     if(resultURL) URL.revokeObjectURL(resultURL);
@@ -2293,14 +2331,15 @@ async function runExport(){
       `${name} ・ ${(blob.size/1e6).toFixed(1)} MB ・ ${settings.outW}×${settings.outH} ・ ${settings.duration}秒。`+
       `「保存する」でダウンロードを試みます。保存できない環境では上のプレビューを長押し／右クリックで保存してください。`;
     $("#exportResult").style.display="block";
-    status.textContent="書き出しが終わりました";
+    status.textContent=`書き出しが終わりました（${fmtT((performance.now()-t0)/1000)}）`;
     fill.style.width="100%";
   }catch(e){
     status.textContent=e.message==="中止しました"?"中止しました":`書き出しに失敗しました：${e.message||e}`;
     if(e.message!=="中止しました") toast(status.textContent);
   }finally{
+    clearInterval(timer);
+    modal.classList.remove("open");
     state.exporting=false;
-    cancel.style.display="none";
     btn.disabled=!state.journey;
   }
 }

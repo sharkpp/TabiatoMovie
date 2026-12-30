@@ -155,7 +155,7 @@ select.textin{flex:none}
 </head>
 <body data-mtab="files">
 <header>
-  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.13</small></span>
+  <span class="logo">たびあと<span class="dot">ムービー</span><small>仮称 v0.3.14</small></span>
   <span class="proj" id="projName">GPX/KMLと写真からトラッキング動画</span>
   <span class="spacer"></span>
   <span class="saved">ファイルはこの端末の中だけで処理されます</span>
@@ -343,6 +343,8 @@ select.textin{flex:none}
       <span class="num"><input id="bitrateIn" type="number" value="12" min="1" max="100" step="1"><span>Mbps</span></span></div>
     <div class="ctl"><span class="lab">ファイル名</span>
       <input class="textin" id="fileNameIn" type="text" value="tabiato-movie" style="flex:1;text-align:right"></div>
+    <div class="ctl"><span class="lab">HWアクセラレーション<small>MP4エンコード</small></span>
+      <button class="toggle" id="hwAccelOn" aria-label="HWアクセラレーション"></button></div>
     <div class="ctl"><span class="lab">位置情報を付ける<small>出発地点。MP4のみ</small></span>
       <button class="toggle" id="geoMetaOn" aria-label="位置情報を付ける"></button></div>
     <p class="note">タイトルと撮影日（トラックの開始時刻）も動画のメタ情報に入ります。位置情報は出発地点の座標です。</p>
@@ -697,7 +699,7 @@ const settings={
   photoCond:"distance", radius:500, photoStyle:"pip", photoSec:3, tzOffsetMin:0,
   photoIn:"fade", photoOut:"fade", photoAlign:"br",
   hud:true, pins:true, intro:true, graph:"elev",
-  outW:1920, outH:1080, fps:30, format:"mp4", bitrateAuto:true, bitrateMbps:12,
+  outW:1920, outH:1080, fps:30, format:"mp4", bitrateAuto:true, bitrateMbps:12, hwAccel:true,
 };
 const MAP_TYPES={
   std:{label:"標準（地理院）",url:(z,x,y)=>`https://cyberjapandata.gsi.go.jp/xyz/std/${z}/${x}/${y}.png`,
@@ -1588,8 +1590,8 @@ function codecStringFor(W,H,fps){
   const px=W*H;
   let level="28"; /* 4.0 */
   if(px>1920*1080||fps>30) level="2a"; /* 4.2 */
-  if(px>2560*1440) level="32"; /* 5.0 */
-  if(px>3840*2160) level="34"; /* 5.2 */
+  if(px>2560*1440) level="33"; /* 5.1（4K30に必要。5.0では不足） */
+  if(px>3840*2160||(px>2560*1440&&fps>30)) level="34"; /* 5.2 */
   return `avc1.6400${level}`;
 }
 async function mp4Support(W,H,fps){
@@ -1663,7 +1665,8 @@ async function exportMP4(onProgress){
     error:(e)=>{ encodeError=e; },
   });
   const encCfg={codec:sup.codec,width:W,height:H,bitrate,framerate:fps,
-    avc:{format:"avc"},latencyMode:"realtime",hardwareAcceleration:"prefer-hardware"};
+    avc:{format:"avc"},latencyMode:"realtime",
+    hardwareAcceleration:settings.hwAccel?"prefer-hardware":"prefer-software"};
   const hwSup=await VideoEncoder.isConfigSupported(encCfg).catch(()=>null);
   if(!hwSup||!hwSup.supported) delete encCfg.hardwareAcceleration;
   encoder.configure(encCfg);
@@ -2183,6 +2186,10 @@ function wireUI(){
     drawPreview(); saveSettings();
   });
   $("#fileNameIn").addEventListener("input",()=>{ fileNameManual=true; });
+  const hwBtn=$("#hwAccelOn");
+  const syncHw=()=>hwBtn.classList.toggle("off",!settings.hwAccel);
+  hwBtn.onclick=()=>{ settings.hwAccel=!settings.hwAccel; syncHw(); saveSettings(); };
+  syncHw();
   const geoBtn=$("#geoMetaOn");
   const syncGeo=()=>geoBtn.classList.toggle("off",!settings.geoMeta);
   geoBtn.onclick=()=>{ settings.geoMeta=!settings.geoMeta; syncGeo(); saveSettings(); };
